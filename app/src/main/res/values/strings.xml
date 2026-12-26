@@ -31,4 +31,6 @@
     <string name="overlay_landmarks">Điểm mốc</string>
     <string name="overlay_glasses">Kính ảo</string>
     <string name="overlay_trails">Vệt tay</string>
+    <string name="label_mic_gain">Micro: %1$d%%</string>
+    <string name="label_music_gain">Nhạc thử: %1$d%%</string>
 </resources>

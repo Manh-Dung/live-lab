@@ -256,6 +256,22 @@ class LiveSessionCoordinator(
         effectControl.applyEffect(config)
     }
 
+    fun setMicGain(gain: Float) {
+        val current = _state.value
+        val mix = current.effectConfig.audioMixConfig.copy(micGain = gain.coerceIn(0f, 1f))
+        val config = current.effectConfig.copy(audioMixConfig = mix)
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
+    fun setMusicGain(gain: Float) {
+        val current = _state.value
+        val mix = current.effectConfig.audioMixConfig.copy(musicGain = gain.coerceIn(0f, 1f))
+        val config = current.effectConfig.copy(audioMixConfig = mix)
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
     suspend fun stop(
         statusDetail: String? = null,
         error: SessionError? = null,

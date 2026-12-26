@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
                     onToggleMicMute = viewModel::toggleMicMute,
                     onGrayscaleChange = viewModel::setGrayscaleIntensity,
                     onFaceOverlayModeChange = viewModel::setFaceOverlayMode,
+                    onMicGainChange = viewModel::setMicGain,
+                    onMusicGainChange = viewModel::setMusicGain,
                 )
             }
         }

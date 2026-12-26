@@ -50,6 +50,7 @@ enum class FaceOverlayMode {
 data class EffectConfig(
     val grayscaleIntensity: Float = 0f,
     val faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES,
+    val audioMixConfig: AudioMixConfig = AudioMixConfig(),
 ) {
     val clampedIntensity: Float
         get() = grayscaleIntensity.coerceIn(0f, 1f)

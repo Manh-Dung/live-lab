@@ -12,6 +12,7 @@ import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.AudioTrackPublishOptions
 import io.livekit.android.room.participant.VideoTrackPublishOptions
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalAudioTrack
@@ -41,6 +42,7 @@ class LiveKitLiveSession(
 
     private val faceAnalyzer = MediaPipeFaceAnalyzer(context = context.applicationContext)
     private val poseAnalyzer = MediaPipePoseAnalyzer(context = context.applicationContext)
+    private val audioMixer = MixerCapturePostProcessor()
 
     private val videoProcessor = GpuGrayscaleVideoProcessor(
         onFrameInfo = { info -> _frameInfo.value = info },
@@ -50,6 +52,7 @@ class LiveKitLiveSession(
 
     override fun applyEffect(config: EffectConfig) {
         videoProcessor.applyEffect(config)
+        audioMixer.updateConfig(config.audioMixConfig)
     }
 
     private val _previewTrack = MutableStateFlow<LocalVideoTrack?>(null)
@@ -143,7 +146,13 @@ class LiveKitLiveSession(
             val localAudio = currentRoom.localParticipant.createAudioTrack(name = MIC_TRACK_NAME)
             localAudio.enabled = !micMuted
             audioTrack = localAudio
-            currentRoom.localParticipant.publishAudioTrack(localAudio)
+            currentRoom.localParticipant.publishAudioTrack(
+                localAudio,
+                options = AudioTrackPublishOptions(
+                    dtx = false,
+                    red = true,
+                ),
+            )
 
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -218,6 +227,8 @@ class LiveKitLiveSession(
         room?.let { return it }
 
         val created = LiveKit.create(context.applicationContext)
+        created.audioProcessingController.capturePostProcessor = audioMixer
+        created.audioProcessingController.bypassCapturePostProcessing = false
         room = created
         _activeRoom.value = created
 

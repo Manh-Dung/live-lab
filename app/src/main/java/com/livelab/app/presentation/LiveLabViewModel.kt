@@ -74,6 +74,14 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         coordinator.setFaceOverlayMode(mode)
     }
 
+    fun setMicGain(gain: Float) {
+        coordinator.setMicGain(gain)
+    }
+
+    fun setMusicGain(gain: Float) {
+        coordinator.setMusicGain(gain)
+    }
+
     fun onAppBackgrounded() {
         viewModelScope.launch {
             coordinator.onAppBackgrounded()

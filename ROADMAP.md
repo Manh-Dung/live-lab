@@ -194,6 +194,16 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** máy xem nghe được cả hai nguồn, tắt từng nguồn độc lập, không bị vỡ tiếng ở mức thử và không có độ trôi tăng rõ sau 15 phút.
 
+**Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse` + LiveKit Meet trên Mac)**
+- API sử dụng: `room.audioProcessingController.capturePostProcessor` (`AudioProcessorInterface`, `bypassCapturePostProcessing = false`) chạy **sau** WebRTC AEC/NS/AGC; phát audio với `AudioTrackPublishOptions(dtx = false, red = true)`.
+- Kiến trúc `MixerCapturePostProcessor`: **không lock, không cấp phát, không I/O, không log** trong `processAudio`; `ByteOrder.LITTLE_ENDIAN`; xử lý bố cục **planar sub-band** (chỉ trộn hợp âm La trưởng `220/277/330 Hz` tự sinh vào `band == 0` với bước đọc phân số theo `numFrames * 100.0`, áp `micGain` cho mọi band trên).
+- Số liệu đo `AnalyserNode` (48 kHz, `fftSize = 8192`) phía Mac viewer:
+  - Chỉ micro (`Micro: 100%`, `Nhạc thử: 0%`): `rms = 0.00005`, `peak = 0.00021`, `peakDb = -119.9 dB`.
+  - Interleaved (bản đầu, `Nhạc thử: 76%`): `rms = 0.00389`, `peak = 0.01965`, `peakDb = -85.1 dB`, `peakHz = 2085.9 Hz`.
+  - **Planar `band == 0` (sau khi sửa)**: **`rms = 0.11522`** (~`30×`), **`peak = 0.31478`** (không vỡ tiếng/clipping), đỉnh **`-35.6 dB`** (**`+49.5 dB`** so với bản interleaved).
+- Đã kiểm thử `AudioMixModelsTest` (bao gồm `band == 0` planar + `micGain = 0` trên band trên), `lintDebug` và `assembleDebug` đạt; đã tắt Development token server sau buổi thử.
+- Chưa chạy: đo độ trôi đồng hồ hình-tiếng sau 15 phút bằng xung âm + chớp sáng, đo phổ thuần khi `Micro: 0%` và FFT điều khiển hiệu ứng theo nhạc.
+
 ## Chặng 8. Tương tác và phân quyền
 
 - Dùng dữ liệu LiveKit cho chat thử nghiệm, thả tim và quà mô phỏng. Giới hạn tần suất, gom sự kiện và đặt thời gian hết hạn cho hiệu ứng.

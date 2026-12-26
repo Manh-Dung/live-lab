@@ -62,6 +62,8 @@ fun LiveLabScreen(
     onToggleMicMute: () -> Unit,
     onGrayscaleChange: (Float) -> Unit,
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
+    onMicGainChange: (Float) -> Unit,
+    onMusicGainChange: (Float) -> Unit,
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
     val tokenState = rememberTextFieldState()
@@ -257,6 +259,49 @@ fun LiveLabScreen(
                         onValueChange = onGrayscaleChange,
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    val mixConfig = state.effectConfig.audioMixConfig
+                    val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }
+                    val musicSliderState = remember { SliderState(value = mixConfig.clampedMusicGain) }
+                    LaunchedEffect(mixConfig.clampedMicGain) {
+                        if (micSliderState.value != mixConfig.clampedMicGain) {
+                            micSliderState.value = mixConfig.clampedMicGain
+                        }
+                    }
+                    LaunchedEffect(mixConfig.clampedMusicGain) {
+                        if (musicSliderState.value != mixConfig.clampedMusicGain) {
+                            musicSliderState.value = mixConfig.clampedMusicGain
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.label_mic_gain, (mixConfig.clampedMicGain * 100).toInt()),
+                                color = Color(0xFFE5EAF0),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Slider(
+                                state = micSliderState,
+                                onValueChange = onMicGainChange,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.label_music_gain, (mixConfig.clampedMusicGain * 100).toInt()),
+                                color = Color(0xFFE5EAF0),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Slider(
+                                state = musicSliderState,
+                                onValueChange = onMusicGainChange,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
             }
