@@ -248,6 +248,46 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** giải thích được vai trò của SDK, dịch vụ cấp token và SFU, đồng thời ước tính được thời lượng thử tiếp theo trong hạn mức miễn phí.
 
+**Tài liệu hoàn thành 26/12/2026 (gói LiveKit Cloud `Build` miễn phí, hard cap `$0.00`)**
+
+1. Sơ đồ đường truyền đầu cuối
+
+```text
+[1. Token]        Thiết bị phát/xem -> Dịch vụ cấp token (dev token server khi thử kín;
+                  backend xác thực khi mời người ngoài) -> JWT chứa room, identity, grants.
+                         |
+[2. Signaling]    LiveKit SDK mở WebSocket (WSS) tới LiveKit Cloud kèm JWT.
+                  Trao đổi SDP offer/answer, track publication và danh sách ICE candidates.
+                         |
+[3. ICE/STUN]     WebRTC thử ghép đường UDP trực tiếp qua STUN (srflx) để đi qua NAT.
+   / TURN         Nếu tường lửa/NAT đối xứng chặn UDP trực tiếp, fallback qua TURN relay.
+                         |
+[4. SFU]          Media (Opus/VP8/H.264) và Data Channel (topic livelab-interaction)
+                  gửi từ host lên SFU LiveKit Cloud. SFU chuyển tiếp chọn lọc (không
+                  giải mã/mã hóa lại toàn luồng) tới từng viewer theo băng thông mạng nhận.
+```
+
+2. Vì sao đã vào phòng (`Signaling` thành công) nhưng vẫn có thể không thấy video?
+   - **Tắc ở ICE/STUN/TURN**: WSS TCP cổng `443` thông nhưng UDP media bị mạng nội bộ/tường lửa chặn và chưa fallback được TURN.
+   - **Quyền hoặc trạng thái publish**: JWT thiếu quyền `canPublish` / `canSubscribe`, hoặc host chưa bật/publish track video.
+   - **Bất tương thích codec / giảm tải**: phía nhận không giải mã được codec thương lượng, hoặc băng thông tụt sâu khiến SFU tạm dừng video để giữ tiếng.
+
+3. Công thức và bảng dự toán hạn mức `LiveKit Cloud Build` miễn phí
+   - Hạn mức tham chiếu gói `Build` (hard cap — hết hạn mức sẽ từ chối kết nối mới, **không tự tính phí**; dùng chung giữa các project trong cùng tài khoản như `live-lab` và `Test`): `100` người đồng thời, `~5,000` participant-minutes/tháng, `~50 GB` băng thông truyền ra/tháng *(cần đối chiếu lại bảng Billing/Usage của tài khoản trước mỗi buổi dài)*.
+   - Công thức ước tính:
+     - `participant_minutes = (1 host + N viewers) × số_phút`
+     - `downstream_GB ≈ bitrate_Mbps × N_viewers × số_phút × 0.0075` *(vì `1 Mbps × 60 s / 8 / 1000 = 0.0075 GB`)*
+   - Đối chiếu với bitrate thực đo `720p30 VP8` trên Redmi Note 9 Pro (chặng 2 A1–A3: `1.3–1.7 Mbps`, lấy mốc `1.5 Mbps` và mức dự phòng `2.5 Mbps`):
+
+| Kịch bản thử | Bitrate giả định | Participant-minutes | Dữ liệu truyền ra (GB) | % quota (`5,000` phút / `50 GB`) |
+|---|---|---:|---:|---|
+| 1 host + 1 viewer, 30 phút | `1.5 Mbps` (thực đo) | `60` | `0.34 GB` | `1.2%` / `0.7%` |
+| 1 host + 1 viewer, 30 phút | `2.5 Mbps` (dự phòng) | `60` | `0.56 GB` | `1.2%` / `1.1%` |
+| 1 host + 5 viewers, 30 phút | `2.5 Mbps` (dự phòng) | `180` | `2.81 GB` | `3.6%` / `5.6%` |
+| 1 host + 10 viewers, 60 phút | `2.5 Mbps` (dự phòng) | `660` | `11.25 GB` | `13.2%` / `22.5%` |
+
+   - Kết luận vận hành: các bài đo kín `1 host + 1 viewer` dài `30–60` phút chỉ tiêu thụ `~1–2%` hạn mức tháng, rất an toàn để lặp lại nhiều lượt hiệu năng mà vẫn giữ ngân sách `0` đồng. Khi thử đông viewer (`≥ 5`) cần theo dõi `downstream_GB` vì băng thông tăng tuyến tính theo số người xem.
+
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
 | Khi gặp vấn đề | Thí nghiệm tiếp theo |
