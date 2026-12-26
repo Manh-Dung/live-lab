@@ -1,0 +1,9 @@
+[package]
+name = "motion-core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+name = "motion_core"
+crate-type = ["rlib", "staticlib"]

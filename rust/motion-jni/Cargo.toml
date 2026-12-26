@@ -1,0 +1,13 @@
+[package]
+name = "motion-jni"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+name = "livelab_motion"
+crate-type = ["cdylib"]
+
+[dependencies]
+motion-core = { path = "../motion-core" }
+jni = "0.21"

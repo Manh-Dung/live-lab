@@ -132,6 +132,17 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** kết quả hai bên khớp trong sai số đã định, gọi theo lô và không giữ tham chiếu đã hết hạn. Nếu Rust không cải thiện hiệu năng, ghi kết quả và chỉ giữ ở nơi có lợi về an toàn, dùng chung hoặc tốc độ.
 
+**Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse`, Android 12 API 31, bản `release` arm64-v8a)**
+- Kiến trúc Rust tách 2 crate trong `rust/`:
+  - `rust/motion-core` (`rlib` + `staticlib`, 0 dependency, dùng lại được cho iOS sau này): `WristFilterConfig`, `FilteredPoint`, `WristSmoother`, `smooth_batch_slices`.
+  - `rust/motion-jni` (`cdylib`, `jni 0.21`): cầu nối JNI gọi theo lô với sao chép vùng mảng và `catch_unwind` không để panic vượt biên FFI.
+- Thư viện native: `app/src/main/jniLibs/arm64-v8a/liblivelab_motion.so` (`398 KB`), cả 4 `LOAD` segment căn chỉnh `0x4000` (16 KB) xác nhận bằng `llvm-readelf -l`.
+- Kiểm thử: `cargo test -p motion-core` đạt `6/6` (`0.00s`); `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon` đạt (`0` cảnh báo/lỗi).
+- Đo `MotionBenchmark` trên thiết bị thật (`50` lượt warmup + `500` lượt đo, ký debug keystore để chạy local):
+  - `n=64`: `maxErr=0.0`, `mismatchFlags=0`, Kotlin `p50=38.91 µs` / `p95=55.47 µs`, Rust+JNI `p50=3.23 µs` / `p95=8.02 µs`.
+  - `n=1024`: `maxErr=0.0`, `mismatchFlags=0`, Kotlin `p50=26.20 µs` / `p95=58.33 µs`, Rust+JNI `p50=23.13 µs` / `p95=26.88 µs`.
+- Chưa kiểm chứng: chạy toàn bộ `.so` bắc cầu (WebRTC/JNA) trên kernel 16 KB thật.
+
 ## Chặng 5. Beauty và AR khuôn mặt
 
 **Học** điểm mốc khuôn mặt, hệ tọa độ camera và màn hình, phép biến đổi, mặt nạ và xử lý bất đồng bộ.

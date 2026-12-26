@@ -25,3 +25,7 @@ captures/
 
 # Tooling artifacts
 .playwright-mcp/
+
+# Rust build artifacts
+rust/target/
+

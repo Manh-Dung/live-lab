@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.livelab.app.adapter.MotionBenchmark
 import com.livelab.app.presentation.LiveLabScreen
 import com.livelab.app.presentation.LiveLabViewModel
 
@@ -30,6 +31,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        if (intent.getBooleanExtra(EXTRA_RUN_MOTION_BENCH, false)) {
+            Thread { MotionBenchmark.runAndLog() }.start()
+        }
 
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
@@ -81,5 +86,9 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.RECORD_AUDIO,
             ),
         )
+    }
+
+    companion object {
+        const val EXTRA_RUN_MOTION_BENCH = "run_motion_bench"
     }
 }
