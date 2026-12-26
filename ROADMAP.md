@@ -277,16 +277,77 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
    - Công thức ước tính:
      - `participant_minutes = (1 host + N viewers) × số_phút`
      - `downstream_GB ≈ bitrate_Mbps × N_viewers × số_phút × 0.0075` *(vì `1 Mbps × 60 s / 8 / 1000 = 0.0075 GB`)*
-   - Đối chiếu với bitrate thực đo `720p30 VP8` trên Redmi Note 9 Pro (chặng 2 A1–A3: `1.3–1.7 Mbps`, lấy mốc `1.5 Mbps` và mức dự phòng `2.5 Mbps`):
+   - A1–A3 ghi nhận VP8 khoảng 1,3–1,7 Mbps ở phía nhận với kích thước 588 × 331 hoặc 600 × 338. Các lượt khác cấu hình và chưa chứng minh chất lượng 720p30. Bảng dưới dùng hai giả định để lập ngân sách.
 
 | Kịch bản thử | Bitrate giả định | Participant-minutes | Dữ liệu truyền ra (GB) | % quota (`5,000` phút / `50 GB`) |
 |---|---|---:|---:|---|
-| 1 host + 1 viewer, 30 phút | `1.5 Mbps` (thực đo) | `60` | `0.34 GB` | `1.2%` / `0.7%` |
+| 1 host + 1 viewer, 30 phút | `1.5 Mbps` (ước tính) | `60` | `0.34 GB` | `1.2%` / `0.7%` |
 | 1 host + 1 viewer, 30 phút | `2.5 Mbps` (dự phòng) | `60` | `0.56 GB` | `1.2%` / `1.1%` |
 | 1 host + 5 viewers, 30 phút | `2.5 Mbps` (dự phòng) | `180` | `2.81 GB` | `3.6%` / `5.6%` |
 | 1 host + 10 viewers, 60 phút | `2.5 Mbps` (dự phòng) | `660` | `11.25 GB` | `13.2%` / `22.5%` |
 
-   - Kết luận vận hành: các bài đo kín `1 host + 1 viewer` dài `30–60` phút chỉ tiêu thụ `~1–2%` hạn mức tháng, rất an toàn để lặp lại nhiều lượt hiệu năng mà vẫn giữ ngân sách `0` đồng. Khi thử đông viewer (`≥ 5`) cần theo dõi `downstream_GB` vì băng thông tăng tuyến tính theo số người xem.
+Trước mỗi buổi, kiểm tra Usage và Billing trên LiveKit Cloud. Tính cả lượt thử lại, âm thanh và các track khách mời. Với nhiều người phát, cộng bitrate của từng track mà từng người nhận đăng ký. Giảm quy mô hoặc hoãn nếu không đủ hạn mức miễn phí.
+
+## Kế hoạch sau review từ 10A đến 10J
+
+Các chặng dưới đây đang đề xuất tại mốc `2fc387c`. Chặng 10 hoàn thành phần tài liệu mạng. Các bài đo còn thiếu ở chặng 1–9 vẫn cần nghiệm thu. Xem mục 14 của [ARCHITECTURE.md](ARCHITECTURE.md) để tra nguyên nhân, hợp đồng và cách thử lỗi.
+
+- P0 xử lý sai trạng thái phát, mất kiểm soát nguồn thu và lỗi vòng đời texture. Hoàn tất trước khi thử phiên dài.
+- P1 củng cố độ tin cậy, đo hiệu năng và kiểm chứng trải nghiệm hai đầu. Sửa lỗi còn tồn tại trước khi kết luận đạt 10H.
+- P2 mở rộng sản phẩm sau khi có số liệu gốc ổn định. Mỗi hiệu ứng hoặc chế độ mới phải có cách tắt riêng.
+
+### Chặng 10A. Phát và dừng an toàn (P0)
+
+- Kiểm tra kết quả phát từng track bắt buộc. Hủy tác vụ kết nối khi dừng. Thu hồi cả track đã phát một phần và nguồn đang xem trước.
+- **Đạt khi** thử video thất bại, audio thất bại sau video, lỗi ngoại lệ và kết nối bị treo. Không trường hợp lỗi nào báo LIVE. Bấm bắt đầu liên tục chỉ tạo một phiên. Dừng hai lần an toàn và phản hồi muộn không thể đóng phiên mới.
+- Lặp năm lần mở, đổi camera và rời phòng. Xác nhận chỉ báo camera, micro tắt và máy xem không còn nhận track sau khi dừng.
+
+### Chặng 10B. Quyền sở hữu texture GPU (P0)
+
+- So sánh lượt B và C với cùng đầu vào. Làm chậm bên nhận texture trong bộ thử, đổi camera và kích thước, tạo lại EGL khi còn frame đang mượn.
+- **Đạt khi** không ghi đè texture đang dùng, không cấp phát vượt giới hạn pool, có số đếm frame bỏ khi hết chỗ. Sau dừng, số lượt mượn chưa trả về 0. Viewer thấy filter đúng chiều và không xuất hiện frame thuộc nguồn cũ.
+
+### Chặng 10C. Quyền, vòng đời và nối lại (P0)
+
+- Thử từ chối quyền lần đầu, từ chối vĩnh viễn, mở Cài đặt, thu hồi khi đang thu, khóa màn hình, cuộc gọi và đổi tai nghe. Thử mất mạng ngắn, mất hẳn, đổi Wi-Fi sang 4G và dừng giữa lúc nối lại.
+- **Đạt khi** UI phân biệt đang kết nối, nối lại, đã dừng và lỗi. Sau phục hồi, đúng một track mỗi nguồn đã chọn, giữ trạng thái tắt micro. Sau ra nền hoặc mất quyền phải có thao tác mới để phát. Hủy màn hình cuối cùng phải giải phóng cả hai bộ phân tích AI.
+
+### Chặng 10D. Chat, tim và điều phối sự kiện (P1)
+
+- Dùng đồng hồ giả để thử throttle, debounce và gom lô. Mô phỏng 20 lần chạm trong một giây, 100 tin mỗi giây trong 10 giây, gói trùng, sai người gửi, gửi lỗi và gói đến sau khi đổi phòng.
+- **Đạt khi** đếm đủ 20 lần chạm cục bộ, tối đa bốn đợt gửi trong một giây với cửa sổ 250 ms cố định. Gói trùng không tăng điểm trong cửa sổ chống trùng. Danh sách tối đa sáu tin, tự hết hạn sau 30 giây ngay cả khi phòng im lặng. Tin lỗi có thể thử lại. Ghi số gói bỏ và chi phí cập nhật UI.
+- Xác minh nhận topic tùy chỉnh bằng hai client tương thích ở 10E. Chỉ kiểm thử luật cục bộ chưa đủ nghiệm thu truyền tin.
+
+### Chặng 10E. Viewer native và vai trò (P1)
+
+- Thêm màn hình xem chỉ nhận, hiển thị trạng thái host và danh sách người tham gia. Phân biệt quyền xem, gửi dữ liệu, phát và điều hành.
+- **Đạt khi** viewer xem và nghe liên tục 10 phút, không xin quyền camera hay micro, nhận chat và tim từ host. Thử rời rồi vào lại năm lần, không nhân đôi listener hoặc track. Kiểm tra token chỉ xem bị từ chối phát ở phía dịch vụ. Nếu chưa có token phù hợp, ghi rõ phần phân quyền chưa đạt.
+
+### Chặng 10F. Mạng và codec (P1)
+
+- Dùng một lớp video làm mốc. Thử lần lượt simulcast, Dynacast và Adaptive Stream khi SDK hỗ trợ. So sánh VP8 và H.264 trong cùng điều kiện. Thử cửa sổ xem lớn, nhỏ, ẩn và mạng hạn chế.
+- **Đạt khi** có ít nhất ba lượt ngắn mỗi cấu hình, ghi codec thực, lớp gửi và nhận, băng thông, nhiệt, FPS, thời gian hồi phục và chất lượng tiếng. Chọn cấu hình theo số đo. Giữ cấu hình cũ nếu chưa chứng minh lợi ích.
+
+### Chặng 10G. Bảng thống kê và giảm tải (P1)
+
+- Tách số liệu host và viewer. Đối chiếu một khoảng đo với thống kê WebRTC trên Mac. Mô phỏng nóng lên, nguội ổn định và nóng lại trước mốc phục hồi.
+- **Đạt khi** thông số có đơn vị, thời điểm và nguồn. Không hiển thị dữ liệu thiếu thành 0. Máy nguội đủ 10 giây được đánh giá lại dù không có callback mới. Dừng phiên hủy mọi lịch lấy mẫu và phục hồi.
+
+### Chặng 10H. Nghiệm thu phiên dài (P1)
+
+- Bổ sung ba lượt A cùng cấu hình và các lượt B–E ở mục 11 của tài liệu kiến trúc. Đo ít nhất 10 mẫu độ trễ đầu cuối bằng đồng hồ chung. Thử xung âm và chớp sáng ở đầu phiên, phút 15 và cuối phiên. Thử tắt riêng micro và nhạc.
+- Chạy lượt F trên Wi-Fi tốt với một host và một viewer trong 30 phút. Ghi kích thước thực ở cả hai đầu, kể cả lúc hạ lớp. Tách bài gây mất mạng khỏi lượt chuẩn.
+- **Đạt khi** xác minh được 720p30 thực tế, FPS nhận trung bình ít nhất 27, trung vị độ trễ dưới 1 giây, FPS trung bình năm phút cuối giảm tối đa 10% so với năm phút đầu. Không crash, không tăng bộ nhớ liên tục, không nhân đôi track hoặc trôi hình tiếng tăng dần. Lưu bảng đo theo mẫu bên dưới và nêu phần chưa đo được.
+
+### Chặng 10I. Beauty, AR và hiệu ứng theo nhạc (P2)
+
+- Thử riêng LUT màu, làm mịn da, biến dạng lưới, sticker, phân vùng người, thay nền, vệt chuyển động và hiệu ứng theo nhịp. So sánh mẫu mã nguồn mở ở mục 2 với shader tối giản trước khi chọn.
+- **Đạt cho từng hiệu ứng khi** viewer xác nhận đúng chiều trong bài nhảy 60 giây, mất nhận diện và đổi camera đều an toàn. Đổi hiệu ứng không phát lại track. Ghi chi phí AI và GPU riêng, ngưỡng giảm tải, kiểm tra giấy phép model và chạy lại 10H cho cấu hình chọn giữ.
+
+### Chặng 10J. Khách mời, đồng phát và PK (P2)
+
+- Thử phòng kín có host, khách và viewer. Ghép bố cục hai người, mô phỏng quà không thanh toán, thử tắt tiếng, chặn và khách rời bất ngờ.
+- **Đạt khi** khách vào, rời và nối lại không làm mất track host. Viewer hiển thị đúng người, điểm không tăng hai lần vì sự kiện trùng. Phân biệt chặn cục bộ với quyền điều hành trên dịch vụ. Chưa xác minh quyền thật thì chỉ ghi nhận mô phỏng. Không mở phòng công khai.
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 

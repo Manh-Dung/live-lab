@@ -50,6 +50,17 @@
 - Qua JNI hoặc FFI, gọi theo lô, kiểm tra độ dài, đơn vị, dữ liệu lỗi và thời hạn tham chiếu. Không truyền JNIEnv qua luồng hoặc để panic vượt biên FFI. Giới hạn vùng unsafe và giải thích điều kiện an toàn tại chỗ.
 - Phân biệt nghẽn CPU, GPU, nhiệt và mạng trước khi giảm chất lượng. Khi máy quá tải, giảm AI và hiệu ứng trang trí trước. Để WebRTC thích ứng với mạng. Giữ tiếng và lớp che riêng tư trong mọi chế độ giảm tải.
 
+## Quy tắc triển khai sau review 10A–10J
+
+Đọc tiêu chí của chặng trong [ROADMAP.md](ROADMAP.md) và mục 14 của [ARCHITECTURE.md](ARCHITECTURE.md). Giữ các chặng ở trạng thái đề xuất cho đến khi có bằng chứng. Chỉ triển khai phạm vi được giao.
+
+- P0 (10A–10C) ưu tiên an toàn nguồn thu, vòng đời phiên và bộ nhớ GPU trước bài thử dài. Với mỗi lỗi, thêm phép thử tái hiện ở lớp sở hữu và kiểm tra đường hoàn tác. Không giữ mutex qua I/O mạng. Kiểm tra cả kết quả false và ngoại lệ của từng lần publish. Hủy phiên cũ không được đóng phòng mới.
+- Dừng phải ngắt được thao tác đang kết nối. Không dựa vào coroutine mới trong scope đã bị hủy để dọn dẹp. Tách dừng phiên và đóng hẳn analyzer. Khi reconnect, đối chiếu track và mute trước khi báo LIVE. Kiểm thử mất quyền, chuyển mạng, cuộc gọi và dừng khi SDK đang phục hồi.
+- Với pool texture, chỉ cho ghi lại khi đã trả hết tham chiếu và hoàn tất đồng bộ GPU. Thử giữ frame, trả muộn, đổi kích thước, hết pool và mất context. Báo số frame bỏ, số buffer còn mượn và đỉnh bộ nhớ.
+- P1 (10D–10H) yêu cầu bằng chứng từ viewer. Gắn mã phiên khi nhận sự kiện, dùng danh tính SDK, giới hạn hàng đợi và kiểm tra kết quả gửi. Throttle nhịp gửi tim sau khi cộng dồn. Chỉ debounce tác vụ có thể thay bằng đầu vào mới. Gom cập nhật chat theo lô, tách UI khỏi renderer. Kiểm thử bằng đồng hồ giả cho giới hạn gửi, hết hạn tin và phục hồi nhiệt.
+- Giữ cấu hình một lớp làm mốc trước khi thử simulcast, Dynacast hoặc Adaptive Stream. Phân biệt cấu hình yêu cầu với độ phân giải thực nhận. Đo mạng xấu riêng với lượt 30 phút trên Wi-Fi tốt. Không dùng RTT thay độ trễ đầu cuối hoặc kết quả ở trạng thái nghỉ thay phiên live.
+- P2 (10I–10J) thử từng hiệu ứng và vai trò sau khi có mốc 10H. Kiểm tra mẫu mã nguồn mở, giấy phép, hỗ trợ SDK Android và iOS trước khi tự viết. Giữ hợp đồng chung, đo riêng từng nền tảng. Không coi quyền ẩn nút trên UI, điểm mô phỏng hay chặn cục bộ là bằng chứng thực thi quyền trên dịch vụ.
+
 ## Kiểm chứng và bàn giao
 
 - Chạy kiểm tra tương ứng với phần thay đổi. Tài liệu cần kiểm tra liên kết nội bộ, cấu trúc và tính nhất quán. Với mã, dùng công cụ dự án đã khóa để chạy lint, biên dịch và kiểm thử liên quan. Thay đổi native cần kiểm tra cả bản release, ABI và khả năng tương thích trang nhớ 16 KB trên Android.

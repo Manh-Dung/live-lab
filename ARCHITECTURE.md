@@ -303,6 +303,81 @@ Những hàng dưới đây là giả thuyết kiểm thử. Ví dụ [báo cáo
 | 7–8 | Dùng mixer sẵn có, mô phỏng quà trong phòng kín | Kiểm tra hình, tiếng và tương tác. Kiểm chứng phân quyền thật trước khi mời người ngoài |
 | 9 | Đo 30 phút rồi nâng thời lượng có kiểm soát | Qua bài thử nhiệt, vòng đời và mạng mới thử 1080p hoặc 60 FPS |
 | 10 | Đối chiếu thống kê WebRTC với mức sử dụng LiveKit Cloud | Dự toán được buổi thử tiếp theo trong hạn mức miễn phí |
+| 10A–10C (P0) | Kiểm soát phát, dừng, texture và nối lại | Qua các bài thử lỗi ở mục 14 trước khi chạy phiên dài |
+| 10D–10H (P1) | Kiểm chứng tương tác, viewer, mạng và nhiệt | Đủ số liệu hai đầu cho lượt F |
+| 10I–10J (P2) | Mở rộng hiệu ứng, khách mời và PK | Thử từng tính năng, xác minh quyền và đo lại chi phí |
 | 11 (tùy chọn) | Xem xét Swift, Metal, wgpu, HLS hoặc self-host | Chỉ thực hiện nhánh có mục tiêu nghiên cứu cụ thể |
 
 Mỗi quyết định thay thư viện cần ghi vấn đề đã đo, phiên bản đã thử, số liệu trước và sau, lý do chọn, tác động giấy phép và cách quay lại cấu hình đã ổn định. Mốc đầu tiên chỉ cần SDK Android, một màn hình Compose, phòng thử và máy xem. Rust, AI và shader được đưa vào đúng lượt để phân biệt chi phí của từng phần.
+
+## 14. Thiết kế sau review cho chặng 10A đến 10J
+
+Các mục dưới đây bổ sung cho mục 3–12. Cột quan sát phản ánh mã tại `2fc387c`. Tác động khi chạy cần tái hiện bằng phép thử trong [ROADMAP.md](ROADMAP.md). Mức ưu tiên áp dụng cho công việc, không đồng nghĩa mọi rủi ro đã xảy ra trên thiết bị.
+
+| Mức | Quan sát trong mã | Rủi ro và nơi xử lý |
+|---|---|---|
+| P0, 10A | `LiveKitLiveSession.connectAndPublish` bỏ qua hai kết quả Boolean của SDK 2.32.0 | Báo LIVE dù thiếu track. Adapter kiểm tra từng kết quả và hoàn tác |
+| P0, 10A/C | `LiveSessionCoordinator.joinRoom` giữ mutex qua kết nối và phát | Lệnh dừng chờ mạng. Bộ điều phối sở hữu tác vụ có thể hủy |
+| P0, 10B | `GpuGrayscaleVideoProcessor.renderGrayscale` dùng chung một FBO đầu ra, callback trả texture để trống | Có thể ghi đè frame còn được giữ. Adapter GPU quản lý từng lượt mượn |
+| P0, 10C | `LiveLabViewModel.onCleared` khởi chạy dọn dẹp trong scope đang bị hủy | Có thể bỏ qua dừng thu. Chủ sở hữu phiên phải có đường đóng độc lập |
+| P1, 10C | Hai analyzer có `release()` nhưng đường dừng chỉ đặt lại ngữ cảnh | Giữ model và executor sau khi hủy chủ sở hữu |
+| P1, 10D | `sendChat` thêm tin trước khi gửi, bỏ qua kết quả. UI xóa bản nháp ngay | Mất nội dung hoặc báo thành công sai |
+| P1, 10D | `parseInteraction` lấy tên và thời gian từ JSON. Luồng nhận thiếu mã phiên, chỉ lọc tin cũ khi có gói mới | Giả tên, lẫn phòng hoặc tin tồn tại quá hạn |
+| P1, 10G | `AndroidThermalMonitor` đánh giá khi có callback nhưng `ThermalPolicy` cần lần đọc tiếp theo | Có thể không phục hồi sau khi nhiệt ổn định |
+| P2, 10I/J | Beauty nâng cao, nhiều người phát và PK là đề xuất | Chỉ chọn sau khi có số liệu 10H và thử quyền cần thiết |
+
+### 14.1. Điều phối phiên và vòng đời (10A, 10C)
+
+Miền nghiệp vụ giữ luật chuyển trạng thái, nguồn bắt buộc theo vai trò và kết quả lỗi. Lớp ứng dụng tuần tự hóa các quyết định ngắn. Adapter sở hữu phòng, track và tài nguyên native của từng phiên. Thực hiện tác vụ dài bên ngoài khóa. Dùng cùng quy tắc cho coroutine Kotlin và tác vụ Swift.
+
+1. Khi nhận lệnh bắt đầu, ghi mã phiên, cấu hình và tác vụ trong một lần cập nhật. Bỏ lần bấm lặp khi đang chuẩn bị hoặc đã phát (droppable). Không dùng debounce để bảo vệ vòng đời.
+2. Xin quyền theo nguồn cần thu, lấy thông tin vào phòng và kết nối. Sau mỗi điểm chờ, kiểm tra phiên còn hiệu lực trước khi mở nguồn hoặc phát tiếp. Kết quả false và ngoại lệ đều phải đi qua nhánh dọn dẹp. Phân biệt hủy chủ động với lỗi kết nối.
+3. Chỉ xác nhận LIVE sau khi mọi nguồn bắt buộc đã phát thành công. Nếu audio lỗi sau video, thu hồi video, dừng nguồn và đóng phòng thuộc lần thử đó. Viewer chỉ cần kết nối và đăng ký nhận. Trạng thái chưa có hình phải hiển thị riêng.
+4. Khi dừng, vô hiệu hóa mã phiên trước, hủy tác vụ, ngắt thu cục bộ và tháo listener. Chờ trả tài nguyên ngoài khóa. Kết quả cũ chỉ được dọn tài nguyên của chính nó. Không cho hai phiên mở cùng nguồn. Không để phản hồi thống kê hoặc AI ghi đè trạng thái mới.
+5. Tách dừng một buổi khỏi hủy chủ sở hữu cuối cùng. Khi còn tái sử dụng analyzer, ngừng nhận mẫu và bỏ kết quả cũ. Khi đóng hẳn, trả model trên worker sở hữu rồi đóng executor. Không khởi chạy công việc bắt buộc trong scope đã bị hủy.
+
+**Quyền và gián đoạn.** Ghi nhận đã từng xin quyền để phân biệt lần đầu với trường hợp cần vào Cài đặt. Kiểm tra lại khi trở về. Khi mất quyền hoặc ra nền, ngừng thu và chờ người dùng chủ động phát lại. Với cuộc gọi hoặc đổi đường âm thanh, phản ánh tình trạng nguồn thực tế, giữ lựa chọn tắt tiếng và không tự mở lại nguồn đã dừng.
+
+**Reconnect.** Để SDK nối lại trong cùng phiên, không tạo phòng thứ hai. Khi phục hồi, đối chiếu danh sách publication, nguồn, trạng thái mute và subscription với cấu hình hiện hành. Chỉ bổ sung nguồn thiếu khi được phép. Nếu bị từ chối quyền hoặc token hết hạn và không thể phục hồi, kết thúc có lý do, yêu cầu thông tin hợp lệ mới. Không lặp vô hạn hoặc tái sử dụng token của phòng khác.
+
+**Kiểm thử.** Adapter giả tạm dừng ở từng bước lấy token, connect, publish video và publish audio. Chèn dừng, thu hồi quyền hoặc mở phiên kế tiếp rồi trả kết quả trễ. Đếm số lần mở, thu hồi và giải phóng. Trên máy thật xác nhận camera, micro và track từ máy xem. Tách lỗi khi đang kết nối khỏi lỗi khi đang nối lại.
+
+### 14.2. Pool đầu ra và đồng bộ GPU (10B)
+
+- Phân biệt texture nguồn mượn từ camera, texture đầu ra và ảnh nhỏ cho AI. Thử pool cố định 2–3 đầu ra theo kích thước, định dạng và thế hệ context. Một texture RGBA8 1280 × 720 cần khoảng 3,52 MiB chưa tính phần đệm. Đo đỉnh bộ nhớ cả khi xoay hoặc thay pool.
+- Mỗi phần tử đi qua các trạng thái rảnh, đang ghi, đang được đọc và chờ hoàn tất. Chỉ xuất sau khi xác lập thứ tự ghi và đọc giữa các context. Gắn callback trả tham chiếu cuối của buffer, chuyển việc thu hồi về luồng sở hữu. Chỉ cho mượn lại sau khi mọi bên trả và GPU hoàn tất. `glFlush` đơn lẻ chưa chứng minh điều này.
+- Xác minh đường đồng bộ mà SDK hỗ trợ trước khi chọn fence. Khi hết chỗ, bỏ frame mới và tăng bộ đếm. Không chờ encoder trên luồng camera, không cấp thêm vô hạn, không tự xuất hình gốc khi cần che riêng tư.
+- Khi đổi nguồn, ngừng cấp từ thế hệ cũ. Thu hồi đúng thế hệ, không xóa ID cũ trong context mới. Nếu chưa chứng minh được an toàn, vô hiệu hóa hiệu ứng trang trí hoặc dừng video cần che. Trên iOS kiểm tra riêng vòng đời CVPixelBuffer và hoàn tất lệnh Metal.
+- Bài thử giữ một đầu ra qua nhiều frame kế tiếp, trả sai thứ tự và dừng khi còn bên mượn. Theo dõi số đang mượn, đỉnh sử dụng, thời gian chờ, số bỏ và số trả muộn. Đối chiếu mẫu hình đánh số ở viewer trước khi kết luận zero-copy tại từng ranh giới.
+
+### 14.3. Điều phối tương tác và cập nhật UI (10D)
+
+| Nhu cầu | Cơ chế | Khi quá tải hoặc hủy |
+|---|---|---|
+| Bắt đầu, dừng, thay đổi quyền | Tuần tự hóa thay đổi trạng thái, bỏ lệnh bắt đầu trùng | Lệnh dừng không xếp sau hàng chờ chat |
+| Thay cấu hình hiệu ứng | Giữ cấu hình mới nhất, hủy tác vụ chuẩn bị đã lỗi thời khi an toàn | Trả tài nguyên cũ, giữ hiệu ứng hợp lệ đến khi thay thành công |
+| Tìm kiếm người tham gia nếu có | Debounce sau khi ngừng gõ, hủy tìm kiếm cũ | Bỏ kết quả trễ. Không áp dụng cho thao tác gửi |
+| Thả tim | Cộng dồn từng lần chạm, throttle nhịp gửi theo cửa sổ 250 ms | Gửi một tổng gia tăng mỗi cửa sổ có dữ liệu, xóa phần chờ khi rời phiên |
+| Chat | Giới hạn gửi có phản hồi, gom cập nhật UI theo lô thử nghiệm 100 ms | Hàng đợi hữu hạn, báo quá tải và đếm phần bỏ. Không xóa nháp nếu bị giới hạn |
+
+**Hợp đồng gói.** Thống nhất phiên bản, loại, ID và nội dung hoặc số tim tăng thêm. Kiểm tra kích thước, độ dài tối đa 120 ký tự và biên số đếm trước khi cộng. Lấy danh tính từ participant của SDK, gắn mã phiên cục bộ tại listener. Bỏ gói không xác định được nguồn. Chống trùng theo phiên, người gửi và ID trong cửa sổ hữu hạn, ban đầu 256 ID. Không lấy quyền hoặc danh tính từ trường tự khai.
+
+**Giao nhận.** Chat dùng kênh reliable với trạng thái đang gửi, đã gửi vào SDK hoặc lỗi. Khi thử lại dùng cùng ID. Thành công cục bộ chưa xác nhận người xem đã nhận. Tim dùng lossy, chấp nhận chênh lệch giữa máy. Nếu cần điểm PK chính xác, cần nguồn điểm có thẩm quyền. Trong thử kín, đánh dấu khoảng trống sau reconnect thay vì giả định kênh có lịch sử. Chỉ thêm dịch vụ lưu và lấy bù khi có yêu cầu.
+
+**Hiển thị.** Dùng đồng hồ đơn điệu cục bộ cho thời gian chờ và tuổi tin. Lập lịch theo tin sắp hết hạn, hủy lịch khi dừng. Tách phần quan sát chat, tim, video và thống kê trong Compose hoặc SwiftUI. Giới hạn animation đồng thời, không tạo renderer mới khi cập nhật bộ đếm. Dùng đồng hồ giả kiểm tra sát biên cửa sổ, hết hạn trong phòng yên lặng và nhận gói cũ sau đổi phiên.
+
+### 14.4. Máy xem, mạng và thống kê (10E–10H)
+
+- **Vai trò.** Viewer chỉ đăng ký nhận và có thể gửi dữ liệu nếu được cấp quyền. Host và khách chỉ phát nguồn được phép. Điều hành là quyền riêng. UI phản ánh quyền thực tế, adapter ánh xạ lỗi dịch vụ về miền nghiệp vụ. Giữ Development Token Server cho thử kín theo mục 10. Khi cần quyền khác nhau mà công cụ thử không cấp được, ghi nhận giới hạn và dùng kiểm thử giả cho luật cục bộ.
+- **Phân lớp.** Simulcast cung cấp nhiều lớp từ máy phát. Thử Dynacast để giảm công mã hóa lớp không có nhu cầu. Thử Adaptive Stream phía nhận theo kích thước và độ hiển thị renderer. Kiểm tra hỗ trợ từng SDK, codec và lớp thực tế. Thay một biến mỗi lượt, quay về một lớp khi chi phí nhiệt vượt lợi ích.
+- **Thống kê.** Lấy mẫu thử mỗi giây ngoài callback media. Tính bitrate bằng chênh lệch byte nhân 8 chia thời gian thực giữa hai mẫu. Đặt lại đường cơ sở khi đổi track, SSRC hoặc bộ đếm giảm. Phân biệt FPS thu, gửi, giải mã và hiển thị. Ghi RTT, jitter theo ms, tỷ lệ mất gói theo khoảng, thời gian đứng hình và thời gian từ mất mạng đến frame nhận lại. Không dùng RTT thay độ trễ đầu cuối.
+- **Nhiệt.** Giảm tải ngay khi nóng lên. Khi có tín hiệu nguội, lên lịch đọc lại sau 10 giây bằng đồng hồ đơn điệu. Hủy hoặc thay lịch khi mức nhiệt đổi, phiên dừng hoặc thế hệ thay đổi. Nếu không đọc được, ghi thiếu dữ liệu. Kiểm thử bằng thời gian ảo và đối chiếu thiết bị thật.
+- **Nghiệm thu.** Đối chiếu cửa sổ đo hai đầu. Tính FPS trung bình bằng tổng frame hiển thị chia thời lượng, kể cả thời gian đứng hình. So sánh năm phút cuối với năm phút đầu theo cùng cách. Nếu thiếu mẫu hoặc FPS đầu bằng 0, ghi không đủ căn cứ. Báo riêng phiên ổn định và bài gây lỗi có chủ đích.
+
+### 14.5. Hiệu ứng và nhiều người phát (10I–10J)
+
+Dùng hợp đồng ở mục 3 cho lựa chọn hiệu ứng, trạng thái vai trò và lỗi. Kotlin interface và Swift protocol có cùng hành vi quan sát được. Adapter giữ kiểu texture, renderer, âm thanh và đối tượng SDK của từng nền tảng. Dùng chung mẫu kiểm thử xoay, đối xứng, mất nhận diện và mất track. Chỉ chia sẻ thuật toán thuần qua Rust khi có số đo hoặc lợi ích tái sử dụng rõ ràng.
+
+Ưu tiên mẫu LiveKit, MediaPipe và các dự án ở mục 2. Đo từng bước LUT, lưới mặt, mask phân vùng và ghép nền trước khi kết hợp. Lấy đặc trưng nhịp từ dữ liệu âm thanh được phép sử dụng trên worker riêng. Không chờ AI hoặc FFT trong callback. Khi quá tải, bỏ trang trí trước, giữ âm thanh và lớp che riêng tư.
+
+Với đồng phát, thử ghép track tại từng client trước. Ánh xạ ô hiển thị theo người tham gia và nguồn, thay subscription khi track được tạo lại. Khách rời thì tháo renderer của khách, giữ nguyên nguồn host. Bố cục cục bộ không tạo video tổng hợp chung. Chỉ nghiên cứu trộn trên dịch vụ khi có yêu cầu đầu ra chung và đã đánh giá chi phí. Quà mô phỏng không có giá trị tiền tệ. Quyền chặn trên dịch vụ và điểm PK chính thức cần kiểm chứng riêng trước khi mời người ngoài.
