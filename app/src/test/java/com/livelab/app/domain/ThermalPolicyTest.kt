@@ -51,4 +51,21 @@ class ThermalPolicyTest {
         val stillMod = policy.evaluate(ThermalPolicy.STATUS_NONE, nowMs = 12_000L)
         assertEquals(ThermalLevel.MODERATE, stillMod.level)
     }
+
+    @Test
+    fun pendingRecoveryDelayMs_schedulesExactCooldownAndClearsOnSpike() {
+        val policy = ThermalPolicy(recoveryHoldMs = 10_000L)
+        assertEquals(null, policy.pendingRecoveryDelayMs(nowMs = 0L))
+
+        policy.evaluate(ThermalPolicy.STATUS_SEVERE, nowMs = 1_000L)
+        assertEquals(null, policy.pendingRecoveryDelayMs(nowMs = 1_000L))
+
+        policy.evaluate(ThermalPolicy.STATUS_NONE, nowMs = 2_000L)
+        assertEquals(10_000L, policy.pendingRecoveryDelayMs(nowMs = 2_000L))
+        assertEquals(4_000L, policy.pendingRecoveryDelayMs(nowMs = 8_000L))
+        assertEquals(0L, policy.pendingRecoveryDelayMs(nowMs = 12_500L))
+
+        policy.evaluate(ThermalPolicy.STATUS_SEVERE, nowMs = 10_000L)
+        assertEquals(null, policy.pendingRecoveryDelayMs(nowMs = 10_000L))
+    }
 }
