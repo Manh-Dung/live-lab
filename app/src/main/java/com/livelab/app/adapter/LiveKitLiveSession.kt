@@ -12,11 +12,14 @@ import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
 import com.livelab.app.domain.ParticipantSummary
+import com.livelab.app.domain.PublishCodec
+import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
 import org.json.JSONObject
 import io.livekit.android.LiveKit
+import io.livekit.android.RoomOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
@@ -29,6 +32,7 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -131,9 +135,13 @@ class LiveKitLiveSession(
         credentials: SessionCredentials,
         facing: CameraFacing,
         micMuted: Boolean,
+        publishProfile: PublishProfile,
     ): Result<Unit> {
         return try {
             currentCoroutineContext().ensureActive()
+            if (room == null) {
+                ensureRoom(sessionId, enableMediaMonitor = true, publishProfile = publishProfile)
+            }
             startPreview(sessionId, sourceGeneration, facing).requirePreview()
             val currentRoom = checkNotNull(room)
             val existingVideo = checkNotNull(videoTrack)
@@ -147,7 +155,10 @@ class LiveKitLiveSession(
                     check(room === currentRoom && activeSessionId == sessionId)
                     currentRoom.localParticipant.publishVideoTrack(
                         existingVideo,
-                        options = VideoTrackPublishOptions(simulcast = false),
+                        options = VideoTrackPublishOptions(
+                            simulcast = publishProfile.simulcast,
+                            videoCodec = publishProfile.codec.toLiveKitCodecName(),
+                        ),
                     )
                 },
                 audio = {
@@ -321,14 +332,24 @@ class LiveKitLiveSession(
         _frameInfo.value = null
     }
 
-    private fun ensureRoom(sessionId: Long, enableMediaMonitor: Boolean = true): Room {
+    private fun ensureRoom(
+        sessionId: Long,
+        enableMediaMonitor: Boolean = true,
+        publishProfile: PublishProfile = PublishProfile(),
+    ): Room {
         room?.let {
             check(activeSessionId == sessionId)
             return it
         }
         activeSessionId = sessionId
 
-        val created = LiveKit.create(context.applicationContext)
+        val created = LiveKit.create(
+            appContext = context.applicationContext,
+            options = RoomOptions(
+                adaptiveStream = publishProfile.adaptiveStream,
+                dynacast = publishProfile.dynacast,
+            ),
+        )
         room = created
         if (enableMediaMonitor) {
             created.audioProcessingController.capturePostProcessor = audioMixer
@@ -407,6 +428,11 @@ class LiveKitLiveSession(
             .mapNotNull { it.second as? RemoteVideoTrack }
             .firstOrNull()
         _remoteVideoTrack.value = firstRemoteVideo
+    }
+
+    private fun PublishCodec.toLiveKitCodecName(): String = when (this) {
+        PublishCodec.VP8 -> VideoCodec.VP8.codecName
+        PublishCodec.H264 -> VideoCodec.H264.codecName
     }
 
     private fun CameraFacing.toCameraPosition(): CameraPosition = when (this) {

@@ -99,11 +99,24 @@ data class ParticipantSummary(
     val hasAudio: Boolean,
 )
 
+enum class PublishCodec {
+    VP8,
+    H264,
+}
+
+data class PublishProfile(
+    val codec: PublishCodec = PublishCodec.VP8,
+    val simulcast: Boolean = false,
+    val dynacast: Boolean = false,
+    val adaptiveStream: Boolean = false,
+)
+
 data class SessionState(
     val sessionId: Long = 0L,
     val sourceGeneration: Long = 0L,
     val role: SessionRole = SessionRole.HOST,
     val capabilities: RoleCapabilities = SessionRole.HOST.defaultCapabilities(),
+    val publishProfile: PublishProfile = PublishProfile(),
     val phase: SessionPhase = SessionPhase.IDLE,
     val cameraFacing: CameraFacing = CameraFacing.FRONT,
     val isMicMuted: Boolean = false,

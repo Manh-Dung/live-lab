@@ -4,6 +4,7 @@ import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.ParticipantSummary
+import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
@@ -60,6 +61,7 @@ interface LiveSession {
         credentials: SessionCredentials,
         facing: CameraFacing,
         micMuted: Boolean,
+        publishProfile: PublishProfile = PublishProfile(),
     ): Result<Unit>
 
     suspend fun connectAsViewer(

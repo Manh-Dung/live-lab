@@ -6,6 +6,7 @@ import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
 import com.livelab.app.domain.InteractionState
 import com.livelab.app.domain.MessageDelivery
+import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
@@ -91,6 +92,12 @@ class LiveSessionCoordinator(
         )
     }
 
+    suspend fun setPublishProfile(profile: PublishProfile) = mutex.withLock {
+        val current = _state.value
+        if (starting != null || current.isPreviewActive || current.isInRoom) return@withLock
+        _state.value = current.copy(publishProfile = profile)
+    }
+
     suspend fun refreshPermissions(permanentlyDenied: Boolean? = null) {
         val revokedId = mutex.withLock {
             val granted = access.hasMediaPermissions()
@@ -164,7 +171,7 @@ class LiveSessionCoordinator(
                 } else {
                     liveSession.connectAndPublish(
                         pending.sessionId, pending.sourceGeneration, credentials,
-                        pending.cameraFacing, pending.isMicMuted,
+                        pending.cameraFacing, pending.isMicMuted, pending.publishProfile,
                     ).getOrThrow()
                 }
             }
