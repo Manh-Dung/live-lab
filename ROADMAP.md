@@ -417,6 +417,20 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Thêm màn hình xem chỉ nhận, hiển thị trạng thái host và danh sách người tham gia. Phân biệt quyền xem, gửi dữ liệu, phát và điều hành.
 - **Đạt khi** viewer xem và nghe liên tục 10 phút, không xin quyền camera hay micro, nhận chat và tim từ host. Thử rời rồi vào lại năm lần, không nhân đôi listener hoặc track. Kiểm tra token chỉ xem bị từ chối phát ở phía dịch vụ. Nếu chưa có token phù hợp, ghi rõ phần phân quyền chưa đạt.
 
+**Tiến độ mã nguồn 27/12/2026 (chưa commit):**
+- Miền nghiệp vụ (`LiveSessionModels.kt`): bổ sung `SessionRole` (`HOST`, `VIEWER`), `RoleCapabilities` (`canSubscribe`, `canPublish`, `canPublishData`, `canModerate`), `ParticipantSummary`, cùng `participants` và `hostConnected` trên `SessionState`.
+- Điều phối và adapter (`SessionContracts.kt`, `LiveSessionCoordinator.kt`, `LiveKitLiveSession.kt`): thêm `setRole`, `connectAsViewer` không xin quyền camera/micro, không tạo track phát, không bật `thermalMonitor`; tái sử dụng `VideoPreview` với kiểu chung `VideoTrack?` để phát `RemoteVideoTrack`; cập nhật danh sách người tham gia theo sự kiện `RoomEvent`.
+- UI (`LiveLabScreen.kt`, `LiveLabViewModel.kt`, `MainActivity.kt`, `strings.xml`): thêm chip chọn `Host (Phát)` / `Viewer (Xem)` khi nghỉ/dừng; ở chế độ `VIEWER` ẩn toàn bộ nút xin quyền, xem trước, đổi camera, micro, GPU và mixer; chỉ hiển thị video nhận, trạng thái host, số người tham gia và chat/tim.
+- Công cụ thử kín hai client: thêm `scripts/interaction_probe.py` để gửi/nhận gói `v=1` qua topic `livelab-interaction` khi bật tạm Development Token Server.
+
+**Kiểm chứng thiết bị thật ngày 27/12/2026 (Redmi Note 9 Pro `joyeuse` debug + Mac `scripts/interaction_probe.py`, phòng `live-lab-10e`, đã tắt lại Development Token Server):**
+- Chế độ `Viewer (Xem)` khi đã thu hồi cả `CAMERA` và `RECORD_AUDIO` (`pm revoke`): không hiển thị `Cấp quyền`, không xin quyền, ẩn toàn bộ nút camera/micro/GPU/mixer, vào phòng trực tiếp (`Active Camera Clients: []`).
+- Hai chiều topic `livelab-interaction` (`v=1`):
+  - **Mac -> Redmi:** `Người tham gia: 1`, hiển thị đúng `mac-interaction-probe: probe-chat-10e` (danh tính lấy từ SDK participant), nhận gói tim `count=3` cộng dồn với 2 lần chạm cục bộ thành `Tim (5)`.
+  - **Redmi -> Mac:** Mac nhận đủ 2 gói từ `redmi-viewer-10e`: `CHAT` (`"redmi-reply-10e"`, `count=1`) và `HEART` (2 lần chạm sát nhau được gom thành 1 gói `count=2`).
+- Đã cấp lại quyền `CAMERA`/`RECORD_AUDIO` trên Redmi và tắt lại Development Token Server (`Token server disabled`).
+- Chưa kiểm chứng: phiên viewer xem và nghe liên tục 10 phút với host phát video thật, và kiểm tra từ chối phát ở phía dịch vụ bằng token chỉ xem (Development Token Server không cấp được token tách quyền riêng cho host/viewer).
+
 ### Chặng 10F. Mạng và codec (P1)
 
 - Dùng một lớp video làm mốc. Thử lần lượt simulcast, Dynacast và Adaptive Stream khi SDK hỗ trợ. So sánh VP8 và H.264 trong cùng điều kiện. Thử cửa sổ xem lớn, nhỏ, ẩn và mạng hạn chế.
