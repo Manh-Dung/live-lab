@@ -45,9 +45,11 @@ import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionPhase
+import com.livelab.app.domain.SessionRole
 import com.livelab.app.domain.SessionState
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.RemoteVideoTrack
 
 private const val DEFAULT_LIVEKIT_URL = "wss://live-lab-qvxfqksb.livekit.cloud"
 
@@ -56,6 +58,8 @@ fun LiveLabScreen(
     state: SessionState,
     activeRoom: Room?,
     previewTrack: LocalVideoTrack?,
+    remoteVideoTrack: RemoteVideoTrack?,
+    onRoleChange: (SessionRole) -> Unit,
     onRequestPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     onStartPreview: () -> Unit,
@@ -75,13 +79,21 @@ fun LiveLabScreen(
     val tokenState = rememberTextFieldState()
     val busy = state.phase == SessionPhase.PREPARING || state.phase == SessionPhase.CONNECTING ||
         state.phase == SessionPhase.STOPPING
+    val isViewer = state.role == SessionRole.VIEWER
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF0E1014),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (state.isPreviewActive && previewTrack != null && activeRoom != null) {
+            if (isViewer && state.isInRoom && remoteVideoTrack != null && activeRoom != null) {
+                VideoPreview(
+                    room = activeRoom,
+                    videoTrack = remoteVideoTrack,
+                    mirror = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (!isViewer && state.isPreviewActive && previewTrack != null && activeRoom != null) {
                 VideoPreview(
                     room = activeRoom,
                     videoTrack = previewTrack,
@@ -96,7 +108,9 @@ fun LiveLabScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = stringResource(R.string.hint_background_stop),
+                        text = stringResource(
+                            if (isViewer) R.string.viewer_waiting_host else R.string.hint_background_stop,
+                        ),
                         color = Color(0xFFB8C0CC),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 24.dp),
@@ -128,6 +142,23 @@ fun LiveLabScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!state.isInRoom) {
+                    if (!state.isPreviewActive) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = state.role == SessionRole.HOST,
+                                onClick = { onRoleChange(SessionRole.HOST) },
+                                label = { Text(stringResource(R.string.role_host), maxLines = 1) },
+                            )
+                            FilterChip(
+                                selected = state.role == SessionRole.VIEWER,
+                                onClick = { onRoleChange(SessionRole.VIEWER) },
+                                label = { Text(stringResource(R.string.role_viewer), maxLines = 1) },
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
@@ -142,7 +173,7 @@ fun LiveLabScreen(
                     )
                 }
 
-                if (!state.hasPermissions) {
+                if (!isViewer && !state.hasPermissions) {
                     Button(
                         onClick = if (state.permissionsPermanentlyDenied) onOpenSettings else onRequestPermissions,
                         modifier = Modifier.fillMaxWidth(),
@@ -162,7 +193,7 @@ fun LiveLabScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (!state.isPreviewActive) {
+                        if (!isViewer && !state.isPreviewActive) {
                             OutlinedButton(
                                 onClick = onStartPreview,
                                 enabled = !busy,
@@ -170,7 +201,7 @@ fun LiveLabScreen(
                             ) {
                                 Text(stringResource(R.string.action_preview))
                             }
-                        } else if (!state.isInRoom) {
+                        } else if (!isViewer && !state.isInRoom) {
                             OutlinedButton(
                                 onClick = onLeaveOrStop,
                                 modifier = Modifier.weight(1f),
@@ -200,126 +231,141 @@ fun LiveLabScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onSwitchCamera,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
+                    if (!isViewer) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(R.string.action_switch_camera))
+                            OutlinedButton(
+                                onClick = onSwitchCamera,
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.action_switch_camera))
+                            }
+                            OutlinedButton(
+                                onClick = onToggleMicMute,
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (state.isMicMuted) {
+                                            R.string.action_unmute_mic
+                                        } else {
+                                            R.string.action_mute_mic
+                                        },
+                                    ),
+                                )
+                            }
                         }
-                        OutlinedButton(
-                            onClick = onToggleMicMute,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                stringResource(
-                                    if (state.isMicMuted) {
-                                        R.string.action_unmute_mic
-                                    } else {
-                                        R.string.action_mute_mic
-                                    },
-                                ),
+                            val currentMode = state.effectConfig.faceOverlayMode
+                            FilterChip(
+                                selected = currentMode == FaceOverlayMode.OFF,
+                                onClick = { onFaceOverlayModeChange(FaceOverlayMode.OFF) },
+                                label = { Text(stringResource(R.string.overlay_off), maxLines = 1) },
+                            )
+                            FilterChip(
+                                selected = currentMode == FaceOverlayMode.LANDMARKS,
+                                onClick = { onFaceOverlayModeChange(FaceOverlayMode.LANDMARKS) },
+                                label = { Text(stringResource(R.string.overlay_landmarks), maxLines = 1) },
+                            )
+                            FilterChip(
+                                selected = currentMode == FaceOverlayMode.GLASSES,
+                                onClick = { onFaceOverlayModeChange(FaceOverlayMode.GLASSES) },
+                                label = { Text(stringResource(R.string.overlay_glasses), maxLines = 1) },
+                            )
+                            FilterChip(
+                                selected = currentMode == FaceOverlayMode.WRIST_TRAILS,
+                                onClick = { onFaceOverlayModeChange(FaceOverlayMode.WRIST_TRAILS) },
+                                label = { Text(stringResource(R.string.overlay_trails), maxLines = 1) },
                             )
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val currentMode = state.effectConfig.faceOverlayMode
-                        FilterChip(
-                            selected = currentMode == FaceOverlayMode.OFF,
-                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.OFF) },
-                            label = { Text(stringResource(R.string.overlay_off), maxLines = 1) },
+                        val grayscaleSliderState = remember {
+                            SliderState(value = state.effectConfig.clampedIntensity)
+                        }
+                        LaunchedEffect(state.effectConfig.clampedIntensity) {
+                            if (grayscaleSliderState.value != state.effectConfig.clampedIntensity) {
+                                grayscaleSliderState.value = state.effectConfig.clampedIntensity
+                            }
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.label_grayscale_intensity,
+                                (state.effectConfig.clampedIntensity * 100).toInt(),
+                            ),
+                            color = Color(0xFFE5EAF0),
+                            style = MaterialTheme.typography.bodySmall,
                         )
-                        FilterChip(
-                            selected = currentMode == FaceOverlayMode.LANDMARKS,
-                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.LANDMARKS) },
-                            label = { Text(stringResource(R.string.overlay_landmarks), maxLines = 1) },
+                        Slider(
+                            state = grayscaleSliderState,
+                            onValueChange = onGrayscaleChange,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        FilterChip(
-                            selected = currentMode == FaceOverlayMode.GLASSES,
-                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.GLASSES) },
-                            label = { Text(stringResource(R.string.overlay_glasses), maxLines = 1) },
-                        )
-                        FilterChip(
-                            selected = currentMode == FaceOverlayMode.WRIST_TRAILS,
-                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.WRIST_TRAILS) },
-                            label = { Text(stringResource(R.string.overlay_trails), maxLines = 1) },
-                        )
-                    }
 
-                    val grayscaleSliderState = remember {
-                        SliderState(value = state.effectConfig.clampedIntensity)
-                    }
-                    LaunchedEffect(state.effectConfig.clampedIntensity) {
-                        if (grayscaleSliderState.value != state.effectConfig.clampedIntensity) {
-                            grayscaleSliderState.value = state.effectConfig.clampedIntensity
+                        val mixConfig = state.effectConfig.audioMixConfig
+                        val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }
+                        val musicSliderState = remember { SliderState(value = mixConfig.clampedMusicGain) }
+                        LaunchedEffect(mixConfig.clampedMicGain) {
+                            if (micSliderState.value != mixConfig.clampedMicGain) {
+                                micSliderState.value = mixConfig.clampedMicGain
+                            }
                         }
-                    }
-                    Text(
-                        text = stringResource(
-                            R.string.label_grayscale_intensity,
-                            (state.effectConfig.clampedIntensity * 100).toInt(),
-                        ),
-                        color = Color(0xFFE5EAF0),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Slider(
-                        state = grayscaleSliderState,
-                        onValueChange = onGrayscaleChange,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    val mixConfig = state.effectConfig.audioMixConfig
-                    val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }
-                    val musicSliderState = remember { SliderState(value = mixConfig.clampedMusicGain) }
-                    LaunchedEffect(mixConfig.clampedMicGain) {
-                        if (micSliderState.value != mixConfig.clampedMicGain) {
-                            micSliderState.value = mixConfig.clampedMicGain
+                        LaunchedEffect(mixConfig.clampedMusicGain) {
+                            if (musicSliderState.value != mixConfig.clampedMusicGain) {
+                                musicSliderState.value = mixConfig.clampedMusicGain
+                            }
                         }
-                    }
-                    LaunchedEffect(mixConfig.clampedMusicGain) {
-                        if (musicSliderState.value != mixConfig.clampedMusicGain) {
-                            musicSliderState.value = mixConfig.clampedMusicGain
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.label_mic_gain, (mixConfig.clampedMicGain * 100).toInt()),
+                                    color = Color(0xFFE5EAF0),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Slider(
+                                    state = micSliderState,
+                                    onValueChange = onMicGainChange,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.label_music_gain, (mixConfig.clampedMusicGain * 100).toInt()),
+                                    color = Color(0xFFE5EAF0),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Slider(
+                                    state = musicSliderState,
+                                    onValueChange = onMusicGainChange,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.label_mic_gain, (mixConfig.clampedMicGain * 100).toInt()),
-                                color = Color(0xFFE5EAF0),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Slider(
-                                state = micSliderState,
-                                onValueChange = onMicGainChange,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.label_music_gain, (mixConfig.clampedMusicGain * 100).toInt()),
-                                color = Color(0xFFE5EAF0),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Slider(
-                                state = musicSliderState,
-                                onValueChange = onMusicGainChange,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    } else if (state.isInRoom) {
+                        Text(
+                            text = stringResource(
+                                if (state.hostConnected) R.string.viewer_host_live else R.string.viewer_waiting_host,
+                            ),
+                            color = Color(0xFFE5EAF0),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            text = stringResource(R.string.viewer_participants_count, state.participants.size),
+                            color = Color(0xFFB8C0CC),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
 
                     state.interactionState.messages.forEach { msg ->

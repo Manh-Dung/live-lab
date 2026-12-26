@@ -64,9 +64,46 @@ data class FrameDebugInfo(
     val bufferType: String,
 )
 
+enum class SessionRole {
+    HOST,
+    VIEWER,
+    ;
+
+    fun defaultCapabilities(): RoleCapabilities = when (this) {
+        HOST -> RoleCapabilities(
+            canSubscribe = true,
+            canPublish = true,
+            canPublishData = true,
+            canModerate = false,
+        )
+        VIEWER -> RoleCapabilities(
+            canSubscribe = true,
+            canPublish = false,
+            canPublishData = true,
+            canModerate = false,
+        )
+    }
+}
+
+data class RoleCapabilities(
+    val canSubscribe: Boolean,
+    val canPublish: Boolean,
+    val canPublishData: Boolean,
+    val canModerate: Boolean,
+)
+
+data class ParticipantSummary(
+    val identity: String,
+    val isHost: Boolean,
+    val hasVideo: Boolean,
+    val hasAudio: Boolean,
+)
+
 data class SessionState(
     val sessionId: Long = 0L,
     val sourceGeneration: Long = 0L,
+    val role: SessionRole = SessionRole.HOST,
+    val capabilities: RoleCapabilities = SessionRole.HOST.defaultCapabilities(),
     val phase: SessionPhase = SessionPhase.IDLE,
     val cameraFacing: CameraFacing = CameraFacing.FRONT,
     val isMicMuted: Boolean = false,
@@ -74,6 +111,8 @@ data class SessionState(
     val permissionsPermanentlyDenied: Boolean = false,
     val effectConfig: EffectConfig = EffectConfig(),
     val frameInfo: FrameDebugInfo? = null,
+    val participants: List<ParticipantSummary> = emptyList(),
+    val hostConnected: Boolean = false,
     val interactionState: InteractionState = InteractionState(),
     val statusDetail: String? = null,
     val error: SessionError? = null,

@@ -8,9 +8,11 @@ import com.livelab.app.adapter.AndroidSessionAccess
 import com.livelab.app.adapter.LiveKitLiveSession
 import com.livelab.app.application.LiveSessionCoordinator
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.SessionRole
 import com.livelab.app.domain.SessionState
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.RemoteVideoTrack
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -30,7 +32,14 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
 
     val state: StateFlow<SessionState> = coordinator.state
     val previewTrack: StateFlow<LocalVideoTrack?> = liveSession.previewTrack
+    val remoteVideoTrack: StateFlow<RemoteVideoTrack?> = liveSession.remoteVideoTrack
     val activeRoom: StateFlow<Room?> = liveSession.activeRoom
+
+    fun setRole(role: SessionRole) {
+        viewModelScope.launch {
+            coordinator.setRole(role)
+        }
+    }
 
     fun refreshPermissions(permanentlyDenied: Boolean? = null) {
         viewModelScope.launch {

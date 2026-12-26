@@ -11,6 +11,7 @@ import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
+import com.livelab.app.domain.ParticipantSummary
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
@@ -26,6 +27,7 @@ import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.room.track.VideoCaptureParameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,12 +79,19 @@ class LiveKitLiveSession(
     private val _previewTrack = MutableStateFlow<LocalVideoTrack?>(null)
     val previewTrack: StateFlow<LocalVideoTrack?> = _previewTrack.asStateFlow()
 
+    private val _remoteVideoTrack = MutableStateFlow<RemoteVideoTrack?>(null)
+    val remoteVideoTrack: StateFlow<RemoteVideoTrack?> = _remoteVideoTrack.asStateFlow()
+
+    private val _participants = MutableStateFlow<List<ParticipantSummary>>(emptyList())
+    override val participants: Flow<List<ParticipantSummary>> = _participants.asStateFlow()
+
     private val _activeRoom = MutableStateFlow<Room?>(null)
     val activeRoom: StateFlow<Room?> = _activeRoom.asStateFlow()
 
     private var room: Room? = null
     private var videoTrack: LocalVideoTrack? = null
     private var audioTrack: LocalAudioTrack? = null
+    private var isViewerSession: Boolean = false
     private var roomEventsJob: Job? = null
     private var activeSessionId: Long = 0L
 
@@ -186,12 +195,35 @@ class LiveKitLiveSession(
         audioTrack?.enabled = !muted
     }
 
+    override suspend fun connectAsViewer(
+        sessionId: Long,
+        credentials: SessionCredentials,
+    ): Result<Unit> = try {
+        currentCoroutineContext().ensureActive()
+        isViewerSession = true
+        val currentRoom = ensureRoom(sessionId, enableMediaMonitor = false)
+        currentRoom.connect(
+            url = credentials.serverUrl,
+            token = credentials.token,
+        )
+        refreshParticipants(currentRoom)
+        Result.success(Unit)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
     override suspend fun reconcileAfterReconnect(
         sessionId: Long,
         micMuted: Boolean,
     ): Result<Unit> = runCatching {
         check(activeSessionId == sessionId) { "Stale session" }
         val currentRoom = checkNotNull(room) { "No active room" }
+        if (isViewerSession) {
+            refreshParticipants(currentRoom)
+            return@runCatching
+        }
         val localVideo = checkNotNull(videoTrack) { "Missing video track" }
         val localAudio = checkNotNull(audioTrack) { "Missing audio track" }
 
@@ -258,7 +290,10 @@ class LiveKitLiveSession(
 
         videoTrack = null
         audioTrack = null
+        isViewerSession = false
         _previewTrack.value = null
+        _remoteVideoTrack.value = null
+        _participants.value = emptyList()
         room = null
         _activeRoom.value = null
 
@@ -286,7 +321,7 @@ class LiveKitLiveSession(
         _frameInfo.value = null
     }
 
-    private fun ensureRoom(sessionId: Long): Room {
+    private fun ensureRoom(sessionId: Long, enableMediaMonitor: Boolean = true): Room {
         room?.let {
             check(activeSessionId == sessionId)
             return it
@@ -295,10 +330,12 @@ class LiveKitLiveSession(
 
         val created = LiveKit.create(context.applicationContext)
         room = created
-        created.audioProcessingController.capturePostProcessor = audioMixer
-        created.audioProcessingController.bypassCapturePostProcessing = false
+        if (enableMediaMonitor) {
+            created.audioProcessingController.capturePostProcessor = audioMixer
+            created.audioProcessingController.bypassCapturePostProcessing = false
+            thermalMonitor.start()
+        }
         _activeRoom.value = created
-        thermalMonitor.start()
 
         roomEventsJob?.cancel()
         roomEventsJob = scope.launch {
@@ -336,11 +373,40 @@ class LiveKitLiveSession(
                         }
                     }
 
+                    is RoomEvent.ParticipantConnected,
+                    is RoomEvent.ParticipantDisconnected,
+                    is RoomEvent.TrackSubscribed,
+                    is RoomEvent.TrackUnsubscribed,
+                    is RoomEvent.TrackMuted,
+                    is RoomEvent.TrackUnmuted -> {
+                        refreshParticipants(created)
+                    }
+
                     else -> Unit
                 }
             }
         }
         return created
+    }
+
+    private fun refreshParticipants(currentRoom: Room) {
+        val remotes = currentRoom.remoteParticipants.values
+        val summaries = remotes.map { participant ->
+            val hasVideo = participant.videoTrackPublications.any { it.second != null && !it.first.muted }
+            val hasAudio = participant.audioTrackPublications.any { it.second != null && !it.first.muted }
+            ParticipantSummary(
+                identity = participant.identity?.value ?: participant.sid.value,
+                isHost = hasVideo,
+                hasVideo = hasVideo,
+                hasAudio = hasAudio,
+            )
+        }
+        _participants.value = summaries
+        val firstRemoteVideo = remotes
+            .flatMap { it.videoTrackPublications }
+            .mapNotNull { it.second as? RemoteVideoTrack }
+            .firstOrNull()
+        _remoteVideoTrack.value = firstRemoteVideo
     }
 
     private fun CameraFacing.toCameraPosition(): CameraPosition = when (this) {

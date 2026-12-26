@@ -3,6 +3,7 @@ package com.livelab.app.application
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.ParticipantSummary
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
@@ -37,6 +38,8 @@ internal fun Result<Unit>.requirePreview() {
 interface LiveSession {
     val events: Flow<SessionEvent>
     val frameInfo: Flow<FrameDebugInfo?>
+    val participants: Flow<List<ParticipantSummary>>
+        get() = emptyFlow()
     val interactions: Flow<RoomInteraction>
         get() = emptyFlow()
 
@@ -58,6 +61,11 @@ interface LiveSession {
         facing: CameraFacing,
         micMuted: Boolean,
     ): Result<Unit>
+
+    suspend fun connectAsViewer(
+        sessionId: Long,
+        credentials: SessionCredentials,
+    ): Result<Unit> = Result.success(Unit)
 
     suspend fun switchCamera(
         sessionId: Long,

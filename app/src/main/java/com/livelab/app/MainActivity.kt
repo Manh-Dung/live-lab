@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val previewTrack by viewModel.previewTrack.collectAsStateWithLifecycle()
+            val remoteVideoTrack by viewModel.remoteVideoTrack.collectAsStateWithLifecycle()
             val activeRoom by viewModel.activeRoom.collectAsStateWithLifecycle()
 
             DisposableEffect(state.isPreviewActive) {
@@ -73,6 +74,8 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     activeRoom = activeRoom,
                     previewTrack = previewTrack,
+                    remoteVideoTrack = remoteVideoTrack,
+                    onRoleChange = viewModel::setRole,
                     onRequestPermissions = ::requestMediaPermissions,
                     onOpenSettings = ::openAppSettings,
                     onStartPreview = viewModel::startPreview,

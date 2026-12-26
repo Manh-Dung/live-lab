@@ -10,12 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
-import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.VideoTrack
 
 @Composable
 fun VideoPreview(
     room: Room?,
-    videoTrack: LocalVideoTrack?,
+    videoTrack: VideoTrack?,
     mirror: Boolean,
     modifier: Modifier = Modifier,
 ) {

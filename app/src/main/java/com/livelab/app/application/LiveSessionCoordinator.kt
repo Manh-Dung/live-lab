@@ -10,6 +10,7 @@ import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
+import com.livelab.app.domain.SessionRole
 import com.livelab.app.domain.SessionState
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,17 @@ class LiveSessionCoordinator(
                 applyInteraction(incoming)
             }
         }
+        scope.launch {
+            liveSession.participants.collect { list ->
+                mutex.withLock {
+                    if (activeSessionId == 0L) return@withLock
+                    _state.value = _state.value.copy(
+                        participants = list,
+                        hostConnected = list.any { it.hasVideo || it.hasAudio },
+                    )
+                }
+            }
+        }
     }
 
     private var starting: Job? = null
@@ -68,6 +80,16 @@ class LiveSessionCoordinator(
     private var chatBatchJob: Job? = null
     private var expiryJob: Job? = null
     private val pendingChatBatch = ArrayDeque<RoomInteraction>(InteractionPolicy.MAX_CHAT_BATCH)
+
+    suspend fun setRole(role: SessionRole) = mutex.withLock {
+        val current = _state.value
+        if (starting != null || current.isPreviewActive || current.isInRoom) return@withLock
+        _state.value = current.copy(
+            role = role,
+            capabilities = role.defaultCapabilities(),
+            error = null,
+        )
+    }
 
     suspend fun refreshPermissions(permanentlyDenied: Boolean? = null) {
         val revokedId = mutex.withLock {
@@ -98,16 +120,20 @@ class LiveSessionCoordinator(
         val previewOnly = serverUrl == null
         val pending = mutex.withLock {
             val current = _state.value
+            val isViewer = current.role == SessionRole.VIEWER
             if (starting != null || current.isInRoom || current.phase == SessionPhase.STOPPING ||
-                (previewOnly && current.isPreviewActive)
+                (previewOnly && (current.isPreviewActive || isViewer))
             ) return@coroutineScope
 
-            val reusePreview = current.phase == SessionPhase.PREVIEW
+            val reusePreview = !isViewer && current.phase == SessionPhase.PREVIEW
             val next = current.copy(
                 sessionId = if (reusePreview) current.sessionId else current.sessionId + 1,
                 sourceGeneration = if (reusePreview) current.sourceGeneration else current.sourceGeneration + 1,
                 phase = if (previewOnly) SessionPhase.PREPARING else SessionPhase.CONNECTING,
-                hasPermissions = access.hasMediaPermissions(),
+                hasPermissions = if (isViewer) current.hasPermissions else access.hasMediaPermissions(),
+                capabilities = current.role.defaultCapabilities(),
+                participants = emptyList(),
+                hostConnected = false,
                 statusDetail = null,
                 error = null,
             )
@@ -117,9 +143,10 @@ class LiveSessionCoordinator(
             next
         }
 
+        val isViewer = pending.role == SessionRole.VIEWER
         var failure = SessionError.PERMISSION_DENIED
         try {
-            if (!pending.hasPermissions) {
+            if (!isViewer && !pending.hasPermissions) {
                 endSession(null, failure, pending.sessionId, attempt)
                 return@coroutineScope
             }
@@ -132,10 +159,14 @@ class LiveSessionCoordinator(
                 val credentials = access.acquireCredentials(serverUrl, rawToken).getOrThrow()
                 ensureActive()
                 failure = SessionError.CONNECT_FAILED
-                liveSession.connectAndPublish(
-                    pending.sessionId, pending.sourceGeneration, credentials,
-                    pending.cameraFacing, pending.isMicMuted,
-                ).getOrThrow()
+                if (isViewer) {
+                    liveSession.connectAsViewer(pending.sessionId, credentials).getOrThrow()
+                } else {
+                    liveSession.connectAndPublish(
+                        pending.sessionId, pending.sourceGeneration, credentials,
+                        pending.cameraFacing, pending.isMicMuted,
+                    ).getOrThrow()
+                }
             }
             mutex.withLock {
                 ensureActive()
@@ -155,7 +186,9 @@ class LiveSessionCoordinator(
     }
 
     suspend fun switchCamera() = mutex.withLock {
-        if (starting != null || _state.value.phase == SessionPhase.STOPPING) return@withLock
+        if (starting != null || _state.value.phase == SessionPhase.STOPPING || _state.value.role == SessionRole.VIEWER) {
+            return@withLock
+        }
         val current = _state.value
         val targetFacing = current.cameraFacing.toggled()
         if (!current.isPreviewActive) {
@@ -188,7 +221,9 @@ class LiveSessionCoordinator(
     }
 
     suspend fun toggleMicMute() = mutex.withLock {
-        if (starting != null || _state.value.phase == SessionPhase.STOPPING) return@withLock
+        if (starting != null || _state.value.phase == SessionPhase.STOPPING || _state.value.role == SessionRole.VIEWER) {
+            return@withLock
+        }
         val current = _state.value
         val nextMuted = !current.isMicMuted
         if (current.isInRoom) {
@@ -238,6 +273,7 @@ class LiveSessionCoordinator(
         val interaction: RoomInteraction
         val isInRoom: Boolean
         mutex.withLock {
+            if (!_state.value.capabilities.canPublishData) return false
             if (!interactionPolicy.canSend(InteractionKind.CHAT, nowMs)) return false
             sessionId = activeSessionId
             isInRoom = _state.value.isInRoom
@@ -245,7 +281,7 @@ class LiveSessionCoordinator(
             interaction = RoomInteraction(
                 id = id,
                 kind = InteractionKind.CHAT,
-                sender = LOCAL_SENDER,
+                sender = if (_state.value.role == SessionRole.VIEWER) VIEWER_SENDER else LOCAL_SENDER,
                 text = text.take(InteractionPolicy.MAX_CHAT_LENGTH),
                 timestampMs = nowMs,
                 sessionId = sessionId,
@@ -276,6 +312,7 @@ class LiveSessionCoordinator(
     suspend fun sendHeart() {
         val sessionId: Long
         mutex.withLock {
+            if (!_state.value.capabilities.canPublishData) return
             sessionId = activeSessionId
             val current = _state.value.interactionState
             _state.value = _state.value.copy(
@@ -460,6 +497,8 @@ class LiveSessionCoordinator(
                 _state.value = _state.value.copy(
                     phase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED,
                     interactionState = InteractionState(),
+                    participants = emptyList(),
+                    hostConnected = false,
                     frameInfo = null,
                     statusDetail = detail,
                     error = error,
@@ -470,5 +509,6 @@ class LiveSessionCoordinator(
 
     companion object {
         private const val LOCAL_SENDER = "host"
+        private const val VIEWER_SENDER = "viewer"
     }
 }
