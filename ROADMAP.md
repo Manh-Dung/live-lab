@@ -154,6 +154,15 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** người xem thấy kính bám đúng mặt, không lật sai phía, hiệu ứng biến mất khi người dùng ra khỏi khung. Ghi chi phí riêng của AI và shader.
 
+**Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse` + LiveKit Meet trên Mac)**
+- Thư viện & model: khóa `com.google.mediapipe:tasks-vision:0.10.33` (`libmediapipe_tasks_jni.so` `10 MB` `arm64-v8a`, 3/3 `LOAD` segment căn chỉnh `0x4000` = 16 KB) và `app/src/main/assets/face_landmarker.task` (`3,758,596` bytes, giấy phép **Apache License 2.0**, không dùng nhận diện danh tính).
+- Kiến trúc nhánh AI bất đồng bộ: `MediaPipeFaceAnalyzer` chạy trên luồng riêng `livelab-face-ai`, chỉ đọc ảnh màu gốc thu nhỏ tối đa `256 px` từ FBO phụ khi worker rảnh (`minIntervalMs = 100 ms`), không giữ `TextureBuffer` camera, bỏ kết quả lệch `sessionId`/`sourceGeneration`. Đã sửa lỗi lệch gốc đồng hồ ở `ageMs` bằng `submittedRealtimeNs = SystemClock.elapsedRealtimeNanos()`.
+- Số liệu thực đo trên Redmi Note 9 Pro (`1280 × 720 rot=270 type=OES`):
+  - Xem trước cục bộ: `face=true`, `478` điểm mốc, `inf=59 ms`, `age=60 ms`, `dropped=5` (không crash); `face=false` trả về `0` điểm.
+  - Thử kín lên LiveKit Meet trên Mac (tắt mic/camera 2 đầu): 478 điểm mốc hiển thị đúng mặt và không bị lật ngược phía người xem; `inf=54–71 ms`, `age=55–75 ms`, `dropped=9`. Trong giai đoạn WebRTC tăng dần `180×320 -> 270×480` (`video.getVideoPlaybackQuality()`): trung bình `~22.2 FPS` (`420` khung / `18.9 s`), `dropped=4/420` (`~0.95%`), `corrupted=0`.
+- Trực quan GPU: đã scale `gl_PointSize` theo độ phân giải (`min(w, h) * 0.008`, tối thiểu `2.0 px`), thêm kính ảo AR bám tâm mắt trái (`33`, `133`) và mắt phải (`362`, `263`) có góc nghiêng, tròng tối mờ + gọng xanh ngọc, tự giữ `150 ms` rồi mờ dần tắt trong `350 ms` khi mất mặt; 3 chip `Tắt AR` / `Điểm mốc` / `Kính ảo` xác nhận qua ảnh chụp thật trên Redmi Note 9 Pro.
+- Chưa chạy: làm mịn vùng da/biến dạng lưới và đo tách riêng chi phí GPU shader so với AI ở lượt dài 720p30.
+
 ## Chặng 6. Hiệu ứng nhảy toàn thân
 
 **Học** Pose Landmarker, vận tốc theo thời gian, độ tin cậy, làm mượt quỹ đạo và ghép nhiều lớp hình.

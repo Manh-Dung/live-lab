@@ -1,6 +1,7 @@
 package com.livelab.app.application
 
 import com.livelab.app.domain.EffectConfig
+import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
@@ -242,8 +243,16 @@ class LiveSessionCoordinator(
     }
 
     fun setGrayscaleIntensity(intensity: Float) {
-        val config = EffectConfig(grayscaleIntensity = intensity.coerceIn(0f, 1f))
-        _state.value = _state.value.copy(effectConfig = config)
+        val current = _state.value
+        val config = current.effectConfig.copy(grayscaleIntensity = intensity.coerceIn(0f, 1f))
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
+    fun setFaceOverlayMode(mode: FaceOverlayMode) {
+        val current = _state.value
+        val config = current.effectConfig.copy(faceOverlayMode = mode)
+        _state.value = current.copy(effectConfig = config)
         effectControl.applyEffect(config)
     }
 

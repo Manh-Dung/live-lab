@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.livelab.app.R
 import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionPhase
 import com.livelab.app.domain.SessionState
@@ -57,6 +59,7 @@ fun LiveLabScreen(
     onSwitchCamera: () -> Unit,
     onToggleMicMute: () -> Unit,
     onGrayscaleChange: (Float) -> Unit,
+    onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
     val tokenState = rememberTextFieldState()
@@ -200,6 +203,31 @@ fun LiveLabScreen(
                                 ),
                             )
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val currentMode = state.effectConfig.faceOverlayMode
+                        FilterChip(
+                            selected = currentMode == FaceOverlayMode.OFF,
+                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.OFF) },
+                            label = { Text(stringResource(R.string.overlay_off)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = currentMode == FaceOverlayMode.LANDMARKS,
+                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.LANDMARKS) },
+                            label = { Text(stringResource(R.string.overlay_landmarks)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = currentMode == FaceOverlayMode.GLASSES,
+                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.GLASSES) },
+                            label = { Text(stringResource(R.string.overlay_glasses)) },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     val grayscaleSliderState = remember {

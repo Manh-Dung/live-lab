@@ -40,8 +40,15 @@ data class SessionCredentials(
     val token: String,
 )
 
+enum class FaceOverlayMode {
+    OFF,
+    LANDMARKS,
+    GLASSES,
+}
+
 data class EffectConfig(
     val grayscaleIntensity: Float = 0f,
+    val faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES,
 ) {
     val clampedIntensity: Float
         get() = grayscaleIntensity.coerceIn(0f, 1f)

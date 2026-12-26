@@ -39,9 +39,12 @@ class LiveKitLiveSession(
     private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
     override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo.asStateFlow()
 
-    private val videoProcessor = GpuGrayscaleVideoProcessor { info ->
-        _frameInfo.value = info
-    }
+    private val faceAnalyzer = MediaPipeFaceAnalyzer(context = context.applicationContext)
+
+    private val videoProcessor = GpuGrayscaleVideoProcessor(
+        onFrameInfo = { info -> _frameInfo.value = info },
+        faceAnalyzer = faceAnalyzer,
+    )
 
     override fun applyEffect(config: EffectConfig) {
         videoProcessor.applyEffect(config)
@@ -65,6 +68,7 @@ class LiveKitLiveSession(
         facing: CameraFacing,
     ): Result<Unit> = runCatching {
         val currentRoom = ensureRoom(sessionId)
+        faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
         if (videoTrack != null) {
             return@runCatching
         }
@@ -99,6 +103,7 @@ class LiveKitLiveSession(
         } catch (t: Throwable) {
             return Result.failure(t)
         }
+        faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
 
         return try {
             if (videoTrack == null) {
@@ -151,6 +156,7 @@ class LiveKitLiveSession(
         check(activeSessionId == sessionId) { "Stale session" }
         val track = checkNotNull(videoTrack) { "No active video track" }
         track.switchCamera(position = targetFacing.toCameraPosition())
+        faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
     }
 
     override suspend fun setMicMuted(
@@ -165,6 +171,7 @@ class LiveKitLiveSession(
 
     override suspend fun stop() {
         activeSessionId = 0L
+        faceAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         roomEventsJob?.cancel()
         roomEventsJob = null
 

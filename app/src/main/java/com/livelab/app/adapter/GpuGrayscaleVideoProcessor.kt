@@ -1,5 +1,6 @@
 package com.livelab.app.adapter
 
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.opengl.EGL14
 import android.opengl.GLES11Ext
@@ -10,6 +11,9 @@ import android.os.SystemClock
 import android.util.Log
 import com.livelab.app.application.EffectControl
 import com.livelab.app.domain.EffectConfig
+import com.livelab.app.domain.FaceAnalysisMath
+import com.livelab.app.domain.FaceLandmarkSnapshot
+import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.FrameDebugInfo
 import livekit.org.webrtc.GlShader
 import livekit.org.webrtc.GlTextureFrameBuffer
@@ -20,10 +24,14 @@ import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoProcessor
 import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.YuvConverter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.hypot
 
 class GpuGrayscaleVideoProcessor(
     private val onFrameInfo: (FrameDebugInfo) -> Unit,
+    private val faceAnalyzer: MediaPipeFaceAnalyzer? = null,
 ) : VideoProcessor, EffectControl {
 
     @Volatile
@@ -31,6 +39,14 @@ class GpuGrayscaleVideoProcessor(
 
     @Volatile
     private var grayscaleIntensity: Float = 0f
+
+    @Volatile
+    private var faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES
+
+    private var lastRenderSessionId: Long = 0L
+    private var lastRenderGeneration: Long = 0L
+    private var lastValidSnapshot: FaceLandmarkSnapshot? = null
+    private var lastFaceSeenRealtimeNs: Long = 0L
 
     private var lastLogTimeMs: Long = 0L
     private var lastLoggedWidth: Int = -1
@@ -41,12 +57,33 @@ class GpuGrayscaleVideoProcessor(
     private var glHandler: Handler? = null
     private var yuvConverter: YuvConverter? = null
     private var frameBuffer: GlTextureFrameBuffer? = null
+    private var analysisFrameBuffer: GlTextureFrameBuffer? = null
+    private var analysisReadBuffer: ByteBuffer? = null
     private var oesShader: GlShader? = null
     private var rgbShader: GlShader? = null
+    private var pointShader: GlShader? = null
     private var oesTexMatrixLoc: Int = -1
     private var oesIntensityLoc: Int = -1
     private var rgbTexMatrixLoc: Int = -1
     private var rgbIntensityLoc: Int = -1
+    private var pointColorLoc: Int = -1
+    private var pointSizeLoc: Int = -1
+
+    private val landmarkVertices: FloatBuffer = ByteBuffer
+        .allocateDirect(MAX_LANDMARK_POINTS * 2 * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+    private val glassesFillVertices: FloatBuffer = ByteBuffer
+        .allocateDirect(GLASSES_FILL_VERTS * 2 * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+    private val glassesLineVertices: FloatBuffer = ByteBuffer
+        .allocateDirect(GLASSES_LINE_VERTS * 2 * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+    private val landmarkSrcTmp = FloatArray(2)
+    private val landmarkDstTmp = FloatArray(2)
+    private val landmarkMatrix = Matrix()
 
     private val quadVertices: FloatBuffer = GlUtil.createFloatBuffer(
         floatArrayOf(
@@ -68,6 +105,8 @@ class GpuGrayscaleVideoProcessor(
 
     override fun applyEffect(config: EffectConfig) {
         grayscaleIntensity = config.clampedIntensity
+        faceOverlayMode = config.faceOverlayMode
+        faceAnalyzer?.setEnabled(config.faceOverlayMode != FaceOverlayMode.OFF)
     }
 
     override fun setSink(sink: VideoSink?) {
@@ -99,8 +138,17 @@ class GpuGrayscaleVideoProcessor(
             bufferType = bufferType,
         )
 
+        if (buffer is VideoFrame.TextureBuffer &&
+            EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
+        ) {
+            maybeSampleForFaceAnalysis(buffer = buffer, rotation = frame.rotation, timestampNs = frame.timestampNs)
+        }
+
         val intensity = grayscaleIntensity
-        if (intensity <= PASSTHROUGH_EPSILON || buffer !is VideoFrame.TextureBuffer) {
+        val mode = faceOverlayMode
+        val (activeSnapshot, overlayAlpha) = currentOverlaySnapshot(mode)
+        val needsRender = intensity > PASSTHROUGH_EPSILON || activeSnapshot != null
+        if (!needsRender || buffer !is VideoFrame.TextureBuffer) {
             targetSink.onFrame(frame)
             return
         }
@@ -111,7 +159,14 @@ class GpuGrayscaleVideoProcessor(
         }
 
         val processedBuffer = try {
-            renderGrayscale(buffer = buffer, intensity = intensity)
+            renderGrayscale(
+                buffer = buffer,
+                rotation = frame.rotation,
+                intensity = intensity,
+                snapshot = activeSnapshot,
+                overlayMode = mode,
+                overlayAlpha = overlayAlpha,
+            )
         } catch (t: Throwable) {
             Log.w(TAG, "GPU shader failed, falling back to passthrough", t)
             null
@@ -134,9 +189,48 @@ class GpuGrayscaleVideoProcessor(
         releaseGlResources()
     }
 
+    private fun currentOverlaySnapshot(mode: FaceOverlayMode): Pair<FaceLandmarkSnapshot?, Float> {
+        val analyzer = faceAnalyzer ?: return null to 0f
+        if (mode == FaceOverlayMode.OFF) {
+            return null to 0f
+        }
+        val activeSession = analyzer.currentSessionId()
+        val activeGen = analyzer.currentSourceGeneration()
+        if (activeSession != lastRenderSessionId || activeGen != lastRenderGeneration) {
+            lastRenderSessionId = activeSession
+            lastRenderGeneration = activeGen
+            lastValidSnapshot = null
+            lastFaceSeenRealtimeNs = 0L
+        }
+
+        val nowNs = SystemClock.elapsedRealtimeNanos()
+        val fresh = analyzer.latestSnapshot
+        if (fresh != null && fresh.hasFace && fresh.isCurrentFor(activeSession, activeGen)) {
+            val ageMs = fresh.ageMs(nowNs)
+            if (ageMs <= FACE_HOLD_MS) {
+                lastValidSnapshot = fresh
+                lastFaceSeenRealtimeNs = nowNs
+                return fresh to 1f
+            }
+        }
+
+        val fallback = lastValidSnapshot ?: return null to 0f
+        val elapsedSinceFaceMs = (nowNs - lastFaceSeenRealtimeNs) / 1_000_000L
+        if (elapsedSinceFaceMs >= FACE_FADE_MS) {
+            lastValidSnapshot = null
+            return null to 0f
+        }
+        val alpha = (1f - elapsedSinceFaceMs.toFloat() / FACE_FADE_MS.toFloat()).coerceIn(0f, 1f)
+        return fallback to alpha
+    }
+
     private fun renderGrayscale(
         buffer: VideoFrame.TextureBuffer,
+        rotation: Int,
         intensity: Float,
+        snapshot: FaceLandmarkSnapshot?,
+        overlayMode: FaceOverlayMode,
+        overlayAlpha: Float,
     ): VideoFrame.TextureBuffer? {
         val looper = Looper.myLooper() ?: return null
         if (glHandler == null) {
@@ -174,6 +268,15 @@ class GpuGrayscaleVideoProcessor(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
         GLES20.glBindTexture(target, 0)
+
+        if (snapshot != null && snapshot.landmarks.isNotEmpty() && overlayAlpha > 0.01f) {
+            when (overlayMode) {
+                FaceOverlayMode.LANDMARKS -> drawLandmarks(snapshot, width, height, rotation, overlayAlpha)
+                FaceOverlayMode.GLASSES -> drawGlasses(snapshot, width, height, rotation, overlayAlpha)
+                FaceOverlayMode.OFF -> Unit
+            }
+        }
+
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glFlush()
 
@@ -187,6 +290,282 @@ class GpuGrayscaleVideoProcessor(
             converter,
             null,
         )
+    }
+
+    private fun prepareLandmarkMatrix(rotation: Int) {
+        landmarkMatrix.reset()
+        landmarkMatrix.preTranslate(0.5f, 0.5f)
+        landmarkMatrix.preRotate(rotation.toFloat())
+        landmarkMatrix.preScale(1f, -1f)
+        landmarkMatrix.preTranslate(-0.5f, -0.5f)
+    }
+
+    private fun putMappedVertex(buf: FloatBuffer, nx: Float, ny: Float) {
+        landmarkSrcTmp[0] = nx
+        landmarkSrcTmp[1] = ny
+        landmarkMatrix.mapPoints(landmarkDstTmp, landmarkSrcTmp)
+        buf.put(landmarkDstTmp[0] * 2f - 1f)
+        buf.put(landmarkDstTmp[1] * 2f - 1f)
+    }
+
+    private fun drawLandmarks(
+        snapshot: FaceLandmarkSnapshot,
+        width: Int,
+        height: Int,
+        rotation: Int,
+        alpha: Float,
+    ) {
+        val count = snapshot.landmarks.size.coerceAtMost(MAX_LANDMARK_POINTS)
+        if (count == 0) return
+
+        prepareLandmarkMatrix(rotation)
+        landmarkVertices.clear()
+        for (i in 0 until count) {
+            val pt = snapshot.landmarks[i]
+            putMappedVertex(landmarkVertices, pt.x, pt.y)
+        }
+        landmarkVertices.flip()
+
+        val scaledPointSize = (minOf(width, height) * LANDMARK_SIZE_RATIO).coerceAtLeast(2.0f)
+        val shader = ensurePointShader()
+        shader.useProgram()
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glUniform4f(pointColorLoc, 0.1f, 1.0f, 0.65f, alpha)
+        GLES20.glUniform1f(pointSizeLoc, scaledPointSize)
+        shader.setVertexAttribArray("aPosition", 2, landmarkVertices)
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, count)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun drawGlasses(
+        snapshot: FaceLandmarkSnapshot,
+        width: Int,
+        height: Int,
+        rotation: Int,
+        alpha: Float,
+    ) {
+        val pts = snapshot.landmarks
+        if (pts.size <= RIGHT_EYE_INNER) return
+
+        val rotated = rotation == 90 || rotation == 270
+        val srcW = (if (rotated) height else width).toFloat()
+        val srcH = (if (rotated) width else height).toFloat()
+
+        // Eye centers in aspect-corrected upright pixel space so lenses stay proportional on roll.
+        val lx = (pts[LEFT_EYE_OUTER].x + pts[LEFT_EYE_INNER].x) * 0.5f * srcW
+        val ly = (pts[LEFT_EYE_OUTER].y + pts[LEFT_EYE_INNER].y) * 0.5f * srcH
+        val rx = (pts[RIGHT_EYE_INNER].x + pts[RIGHT_EYE_OUTER].x) * 0.5f * srcW
+        val ry = (pts[RIGHT_EYE_INNER].y + pts[RIGHT_EYE_OUTER].y) * 0.5f * srcH
+
+        val dx = rx - lx
+        val dy = ry - ly
+        val eyeDist = hypot(dx, dy)
+        if (eyeDist < 8f) return
+
+        val ux = dx / eyeDist
+        val uy = dy / eyeDist
+        val px = -uy
+        val py = ux
+
+        val lensHalfW = eyeDist * 0.36f
+        val lensHalfH = eyeDist * 0.23f
+        val invW = 1f / srcW
+        val invH = 1f / srcH
+
+        prepareLandmarkMatrix(rotation)
+        glassesFillVertices.clear()
+        glassesLineVertices.clear()
+
+        val leftCorners = FloatArray(8)
+        val rightCorners = FloatArray(8)
+        fillLensCorners(leftCorners, lx, ly, ux, uy, px, py, lensHalfW, lensHalfH)
+        fillLensCorners(rightCorners, rx, ry, ux, uy, px, py, lensHalfW, lensHalfH)
+
+        appendLensQuad(leftCorners, invW, invH)
+        appendLensQuad(rightCorners, invW, invH)
+
+        // Bridge between inner top edges of the two lenses.
+        val blx = lx + ux * lensHalfW - px * (lensHalfH * 0.25f)
+        val bly = ly + uy * lensHalfW - py * (lensHalfH * 0.25f)
+        val brx = rx - ux * lensHalfW - px * (lensHalfH * 0.25f)
+        val bry = ry - uy * lensHalfW - py * (lensHalfH * 0.25f)
+        putMappedVertex(glassesLineVertices, blx * invW, bly * invH)
+        putMappedVertex(glassesLineVertices, brx * invW, bry * invH)
+
+        // Short side temples pointing outward from outer edges.
+        val templeLen = eyeDist * 0.22f
+        val ltx = lx - ux * lensHalfW - px * (lensHalfH * 0.35f)
+        val lty = ly - uy * lensHalfW - py * (lensHalfH * 0.35f)
+        putMappedVertex(glassesLineVertices, ltx * invW, lty * invH)
+        putMappedVertex(glassesLineVertices, (ltx - ux * templeLen) * invW, (lty - uy * templeLen) * invH)
+
+        val rtx = rx + ux * lensHalfW - px * (lensHalfH * 0.35f)
+        val rty = ry + uy * lensHalfW - py * (lensHalfH * 0.35f)
+        putMappedVertex(glassesLineVertices, rtx * invW, rty * invH)
+        putMappedVertex(glassesLineVertices, (rtx + ux * templeLen) * invW, (rty + uy * templeLen) * invH)
+
+        glassesFillVertices.flip()
+        glassesLineVertices.flip()
+
+        val shader = ensurePointShader()
+        shader.useProgram()
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+
+        GLES20.glUniform1f(pointSizeLoc, 1f)
+        GLES20.glUniform4f(pointColorLoc, 0.05f, 0.12f, 0.18f, 0.62f * alpha)
+        shader.setVertexAttribArray("aPosition", 2, glassesFillVertices)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, GLASSES_FILL_VERTS)
+
+        GLES20.glLineWidth((minOf(width, height) * 0.006f).coerceAtLeast(2.0f))
+        GLES20.glUniform4f(pointColorLoc, 0.15f, 0.95f, 0.85f, 0.95f * alpha)
+        shader.setVertexAttribArray("aPosition", 2, glassesLineVertices)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, GLASSES_LINE_VERTS)
+
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun fillLensCorners(
+        out: FloatArray,
+        cx: Float,
+        cy: Float,
+        ux: Float,
+        uy: Float,
+        px: Float,
+        py: Float,
+        hw: Float,
+        hh: Float,
+    ) {
+        out[0] = cx - ux * hw - px * hh
+        out[1] = cy - uy * hw - py * hh
+        out[2] = cx + ux * hw - px * hh
+        out[3] = cy + uy * hw - py * hh
+        out[4] = cx + ux * hw + px * hh
+        out[5] = cy + uy * hw + py * hh
+        out[6] = cx - ux * hw + px * hh
+        out[7] = cy - uy * hw + py * hh
+    }
+
+    private fun appendLensQuad(corners: FloatArray, invW: Float, invH: Float) {
+        putMappedVertex(glassesFillVertices, corners[0] * invW, corners[1] * invH)
+        putMappedVertex(glassesFillVertices, corners[2] * invW, corners[3] * invH)
+        putMappedVertex(glassesFillVertices, corners[4] * invW, corners[5] * invH)
+        putMappedVertex(glassesFillVertices, corners[0] * invW, corners[1] * invH)
+        putMappedVertex(glassesFillVertices, corners[4] * invW, corners[5] * invH)
+        putMappedVertex(glassesFillVertices, corners[6] * invW, corners[7] * invH)
+
+        putMappedVertex(glassesLineVertices, corners[0] * invW, corners[1] * invH)
+        putMappedVertex(glassesLineVertices, corners[2] * invW, corners[3] * invH)
+        putMappedVertex(glassesLineVertices, corners[2] * invW, corners[3] * invH)
+        putMappedVertex(glassesLineVertices, corners[4] * invW, corners[5] * invH)
+        putMappedVertex(glassesLineVertices, corners[4] * invW, corners[5] * invH)
+        putMappedVertex(glassesLineVertices, corners[6] * invW, corners[7] * invH)
+        putMappedVertex(glassesLineVertices, corners[6] * invW, corners[7] * invH)
+        putMappedVertex(glassesLineVertices, corners[0] * invW, corners[1] * invH)
+    }
+
+    private fun ensurePointShader(): GlShader {
+        pointShader?.let { return it }
+        val created = GlShader(POINT_VERTEX_SHADER, POINT_FRAGMENT_SHADER)
+        created.useProgram()
+        pointColorLoc = created.getUniformLocation("uColor")
+        pointSizeLoc = created.getUniformLocation("uPointSize")
+        pointShader = created
+        return created
+    }
+
+    private fun maybeSampleForFaceAnalysis(
+        buffer: VideoFrame.TextureBuffer,
+        rotation: Int,
+        timestampNs: Long,
+    ) {
+        val analyzer = faceAnalyzer ?: return
+        if (!analyzer.tryAcquireSlot()) {
+            return
+        }
+
+        var submitted = false
+        try {
+            val rotated = rotation == 90 || rotation == 270
+            val srcW = if (rotated) buffer.height else buffer.width
+            val srcH = if (rotated) buffer.width else buffer.height
+            val (outW, outH) = FaceAnalysisMath.downscaledSize(
+                width = srcW,
+                height = srcH,
+                maxEdge = ANALYSIS_MAX_EDGE,
+            )
+
+            val fbo = analysisFrameBuffer ?: GlTextureFrameBuffer(GLES20.GL_RGBA).also {
+                analysisFrameBuffer = it
+            }
+            fbo.setSize(outW, outH)
+
+            val isOes = buffer.type == VideoFrame.TextureBuffer.Type.OES
+            val shader = ensureShader(isOes)
+            val texMatrixLoc = if (isOes) oesTexMatrixLoc else rgbTexMatrixLoc
+            val intensityLoc = if (isOes) oesIntensityLoc else rgbIntensityLoc
+
+            val analysisMatrix = Matrix().apply {
+                preTranslate(0.5f, 0.5f)
+                preRotate(rotation.toFloat())
+                // Flip Y so glReadPixels produces a top-down Bitmap without CPU flipping.
+                preScale(1f, -1f)
+                preTranslate(-0.5f, -0.5f)
+                postConcat(buffer.transformMatrix)
+            }
+            val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(analysisMatrix)
+
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo.frameBufferId)
+            GLES20.glViewport(0, 0, outW, outH)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+            shader.useProgram()
+            GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
+            // Always feed original color image into Face Landmarker regardless of grayscale slider.
+            GLES20.glUniform1f(intensityLoc, 0f)
+
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
+            GLES20.glBindTexture(target, buffer.textureId)
+
+            shader.setVertexAttribArray("aPosition", 2, quadVertices)
+            shader.setVertexAttribArray("aTexCoord", 2, quadTexCoords)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+            val requiredBytes = outW * outH * 4
+            val readBuf = analysisReadBuffer?.takeIf { it.capacity() >= requiredBytes }
+                ?: ByteBuffer.allocateDirect(requiredBytes)
+                    .order(ByteOrder.nativeOrder())
+                    .also { analysisReadBuffer = it }
+            readBuf.clear()
+            GLES20.glReadPixels(
+                0,
+                0,
+                outW,
+                outH,
+                GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE,
+                readBuf,
+            )
+
+            GLES20.glBindTexture(target, 0)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+
+            readBuf.rewind()
+            val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            bitmap.copyPixelsFromBuffer(readBuf)
+
+            analyzer.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
+            submitted = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Downscaled face analysis sampling failed", t)
+        } finally {
+            if (!submitted) {
+                analyzer.releaseUnusedSlot()
+            }
+        }
     }
 
     private fun ensureShader(isOes: Boolean): GlShader {
@@ -268,7 +647,15 @@ class GpuGrayscaleVideoProcessor(
         } catch (_: Throwable) {
         }
         try {
+            pointShader?.release()
+        } catch (_: Throwable) {
+        }
+        try {
             frameBuffer?.release()
+        } catch (_: Throwable) {
+        }
+        try {
+            analysisFrameBuffer?.release()
         } catch (_: Throwable) {
         }
         try {
@@ -277,7 +664,10 @@ class GpuGrayscaleVideoProcessor(
         }
         oesShader = null
         rgbShader = null
+        pointShader = null
         frameBuffer = null
+        analysisFrameBuffer = null
+        analysisReadBuffer = null
         yuvConverter = null
         glHandler = null
     }
@@ -286,6 +676,36 @@ class GpuGrayscaleVideoProcessor(
         private const val TAG = "LiveLabFrame"
         private const val PASSTHROUGH_EPSILON = 0.001f
         private const val LOG_INTERVAL_MS = 2000L
+        private const val ANALYSIS_MAX_EDGE = 256
+        private const val MAX_LANDMARK_POINTS = 478
+        private const val LANDMARK_SIZE_RATIO = 0.008f
+        private const val FACE_HOLD_MS = 150L
+        private const val FACE_FADE_MS = 350L
+
+        private const val LEFT_EYE_OUTER = 33
+        private const val LEFT_EYE_INNER = 133
+        private const val RIGHT_EYE_INNER = 362
+        private const val RIGHT_EYE_OUTER = 263
+
+        private const val GLASSES_FILL_VERTS = 12
+        private const val GLASSES_LINE_VERTS = 22
+
+        private const val POINT_VERTEX_SHADER = """
+            attribute vec4 aPosition;
+            uniform float uPointSize;
+            void main() {
+                gl_Position = aPosition;
+                gl_PointSize = uPointSize;
+            }
+        """
+
+        private const val POINT_FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform vec4 uColor;
+            void main() {
+                gl_FragColor = uColor;
+            }
+        """
 
         private const val VERTEX_SHADER = """
             varying vec2 vTexCoord;

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.livelab.app.adapter.AndroidSessionAccess
 import com.livelab.app.adapter.LiveKitLiveSession
 import com.livelab.app.application.LiveSessionCoordinator
+import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.SessionState
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
@@ -67,6 +68,10 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
 
     fun setGrayscaleIntensity(intensity: Float) {
         coordinator.setGrayscaleIntensity(intensity)
+    }
+
+    fun setFaceOverlayMode(mode: FaceOverlayMode) {
+        coordinator.setFaceOverlayMode(mode)
     }
 
     fun onAppBackgrounded() {
