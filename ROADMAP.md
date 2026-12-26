@@ -1,0 +1,198 @@
+# Live Lab
+
+Lộ trình thực hành livestream Android với Kotlin, Rust, GPU shader và LiveKit.
+
+## Đích đến
+
+Dùng điện thoại Android phát video dọc khi người dẫn nhảy, có nhạc nền, filter làm đẹp và vệt sáng bám theo cổ tay. Người xem trên trình duyệt Mac nhìn thấy hiệu ứng, nghe được nhạc lẫn giọng nói và có thể tương tác. Khi máy nóng hoặc mạng yếu, ứng dụng tự giảm tải và vẫn giữ cuộc live.
+
+Ưu tiên đầu tiên là giữ hình và tiếng ổn định suốt buổi. Bắt đầu với mục tiêu 720 × 1280 ở 30 FPS. Chỉ thử 1080p hoặc 60 FPS sau khi đo trên máy thật. Các con số dưới đây là mục tiêu thí nghiệm, chưa phải kết quả đo.
+
+## Cách học
+
+Đi theo thứ tự dưới đây. Mỗi chặng kết thúc bằng một bản chạy được, một phép thử và một ghi chú về điều đã học. Có thể tách phần âm thanh ra học ngay sau chặng 4. Mỗi lần chỉ thay đổi một yếu tố để biết điều gì làm kết quả tốt hơn.
+
+| Chặng | Kết quả cần nhìn thấy |
+|---|---|
+| 0–2 | Mac xem và nghe được buổi live từ Android, có số liệu ban đầu |
+| 3–4 | Người xem thấy filter GPU và ứng dụng gọi được Rust qua JNI |
+| 5–7 | Sticker bám mặt, vệt sáng theo tay, hiệu ứng khớp nhạc |
+| 8–9 | Có tương tác trong phòng, tự giảm tải và phục hồi sau gián đoạn |
+| 10–11 | Hiểu đường đi của dữ liệu, tự chạy server và đánh giá giới hạn mở rộng |
+
+## Kiến trúc và trách nhiệm
+
+| Thành phần | Trách nhiệm ban đầu |
+|---|---|
+| Kotlin và Jetpack Compose | Quyền truy cập, vòng đời, giao diện, điều khiển phòng và hiệu ứng |
+| LiveKit Android và WebRTC | Thu camera, micro, quản lý track, thương lượng codec, mã hóa và truyền dữ liệu |
+| OpenGL ES và GLSL | Xử lý màu, làm đẹp và ghép hiệu ứng lên khung hình trước khi phát |
+| MediaPipe | Trả về tọa độ khuôn mặt, cơ thể và mặt nạ phân vùng khi cần |
+| Rust qua JNI | Xử lý tọa độ theo thời gian, nhận diện động tác và xử lý tín hiệu âm thanh khi có lợi |
+| LiveKit Cloud | Chuyển tiếp media và dữ liệu giữa các thành viên trong phòng thử nghiệm |
+
+Đường đi của hình ảnh dự kiến
+
+    Camera do LiveKit mở
+        Khung hình kèm thời điểm và hướng xoay
+            Nhánh phân tích giảm độ phân giải, chạy bất đồng bộ
+                MediaPipe và Rust trả về tọa độ kèm thời điểm
+            Nhánh dựng hình dùng kết quả hợp lệ gần nhất
+                Shader xử lý màu và ghép hiệu ứng
+                    Track đã xử lý
+                        Màn hình xem trước
+                        WebRTC mã hóa và gửi đến người xem
+
+Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi khung hình. Chỉ chuyển tọa độ, tham số hoặc khối mẫu âm thanh khi cần. Kiểm chứng từng lần sao chép bằng đo đạc. Chưa giả định toàn tuyến giữ được dữ liệu trên GPU.
+
+Ở bản đầu, mỗi thiết bị chỉ có một thành phần sở hữu camera. Nếu học CameraX riêng, đóng phiên đó trước khi LiveKit mở camera. Chỉ thay bộ thu hình mặc định khi có yêu cầu cụ thể như điều khiển phơi sáng mà SDK chưa đáp ứng.
+
+## Chặng 0. Chuẩn bị phòng thử nghiệm
+
+- Kiểm kê điện thoại thật, phiên bản Android, chip, RAM, camera, GPU, mức OpenGL ES và khả năng mã hóa phần cứng. Ghi rõ thông số nào mới là khả năng công bố, thông số nào đã đo.
+- Kiểm tra Android Studio, JDK, Android SDK, ADB và khả năng chạy bản release để đo. Chọn phiên bản tương thích rồi khóa phiên bản khi khởi tạo ứng dụng. NDK và Rust để chặng 4.
+- Dùng Mac làm máy xem. Tạo dự án LiveKit Cloud miễn phí riêng cho thử nghiệm, kiểm tra hạn mức phút và dung lượng trước buổi dài. Dùng tai nghe để tránh hú.
+- Dùng hai danh tính riêng trong cùng phòng. Chỉ bật máy chủ cấp token phát triển khi thử riêng, tắt sau buổi thử. Không đưa API secret, token hay khóa ký vào Git hoặc APK.
+
+**Đạt khi** ADB nhận máy, biết cách xem hạn mức và đã xác định được thiết bị phát, thiết bị xem. Chưa cần thuê VPS.
+
+## Chặng 1. Phát được buổi live đầu tiên
+
+**Học** Kotlin cơ bản, coroutine, trạng thái Compose, quyền Android, vòng đời, phòng, người tham gia, track và thao tác phát hoặc nhận track.
+
+- Dựng một màn hình dọc có xem trước, vào phòng, rời phòng, đổi camera, tắt micro và trạng thái kết nối.
+- Dùng LiveKit Android tạo track camera và micro. Trình duyệt Mac vào cùng phòng bằng ứng dụng mẫu LiveKit có hỗ trợ nhận video. Tắt camera và micro phía Mac.
+- Thử từ chối quyền, thu hồi quyền, khóa màn hình, ra nền và quay lại. Bản đầu dừng thu khi ra nền và yêu cầu người dùng chủ động phát lại.
+- Kiểm tra camera trước với một tờ giấy có chữ. Có thể soi gương ở bản xem trước, chữ bên người xem phải đọc được.
+
+**Đạt khi** xem và nghe liên tục 10 phút, vào và rời phòng 5 lần, đổi camera không tạo track trùng, sau khi kết thúc camera và micro được giải phóng.
+
+## Chặng 2. Đo đường truyền khi chưa có hiệu ứng
+
+**Học** FPS, thời gian khung hình, bitrate, codec, độ trễ, mất gói, jitter và sự khác nhau giữa FPS giao diện với FPS video.
+
+- Chạy cùng một bài thử gồm đứng yên, xoay đầu, vung tay nhanh và nhảy toàn thân. Giữ cố định vị trí, ánh sáng, độ sáng màn hình và mạng.
+- Ghi số khung hình thu, mã hóa, gửi, giải mã và hiển thị khi công cụ cung cấp. Ghi riêng độ phân giải yêu cầu và thực nhận.
+- Mở đồng hồ tính mili giây trên Mac cạnh cửa sổ xem live. Hướng camera vào đồng hồ, chụp cùng lúc đồng hồ thật và hình đồng hồ nhận về. Lấy hiệu hai số ở ít nhất 10 lần. Đây là phép đo gần đúng có tính cả độ trễ màn hình.
+- Thu thống kê WebRTC phía trình duyệt, dùng Perfetto để tìm luồng bị chặn. Không dùng thời gian khứ hồi mạng thay cho độ trễ hình ảnh đầu cuối.
+
+**Đạt khi** có bảng số liệu gốc cho ít nhất 3 lượt cùng điều kiện. Mục tiêu đầu tiên là trung vị độ trễ dưới 1 giây trên Wi-Fi tốt. Nếu vượt, xác định thời gian mất ở khâu thu, xử lý, truyền hay hiển thị trước khi tăng chất lượng.
+
+## Chặng 3. Filter GPU đầu tiên mà người xem nhìn thấy
+
+**Học** YUV và RGB, texture, EGL context, vertex shader, fragment shader, framebuffer, hướng xoay và vòng đời bộ đệm.
+
+- Tạo track có VideoProcessor ngay từ đầu. Thử chuyển nguyên khung hình qua bộ xử lý trước khi thêm shader. Kiểm tra loại bộ đệm thực tế trên máy.
+- Viết filter đen trắng có thanh chỉnh cường độ, sau đó thêm tương phản và LUT màu. Ưu tiên dùng lại texture và framebuffer. Theo dõi số lần đọc dữ liệu từ GPU về CPU.
+- So sánh ba lượt gồm không gắn bộ xử lý, gắn bộ xử lý giữ nguyên hình và bật shader. Tách chi phí tích hợp khỏi chi phí hiệu ứng.
+- Thử bật tắt liên tục, đổi camera, xoay máy, phục hồi sau khi ứng dụng ra nền. Kiểm tra khung hình đen, sai màu, ảnh bị lật và tài nguyên GPU không được giải phóng.
+
+**Đạt khi** Mac thấy thay đổi màu cùng lúc với thao tác của host sau độ trễ truyền, không phải phát lại track mỗi lần chỉnh. Nếu chỉ bản xem trước đổi màu, quay lại kiểm tra điểm ghép hiệu ứng trước bộ mã hóa.
+
+## Chặng 4. Rust thực hiện một tác vụ có thể đo
+
+**Học** ownership, borrowing, slice, cấp phát, luồng, ABI, JNI và cách phân định quyền sở hữu dữ liệu giữa Kotlin và Rust.
+
+- Cài NDK, Rust target phù hợp ABI máy thật và công cụ build cần thiết. Bắt đầu với một thư viện dùng chung nhỏ để Kotlin gọi qua JNI.
+- Dùng chuỗi tọa độ cổ tay giả lập có nhiễu và dấu thời gian. Viết thuật toán làm mượt đơn giản trên Kotlin để đối chiếu, sau đó triển khai tương đương bằng Rust.
+- Viết kiểm thử cho điểm đứng yên, đổi hướng nhanh, mất dấu, thời điểm trùng và dữ liệu sai. Xác định hành vi khi giải phóng phiên đang xử lý.
+- Đo bản release với cùng đầu vào, gồm cả chi phí gọi JNI và sao chép. So sánh sai số, độ trễ khi đổi hướng, thời gian xử lý và số lần cấp phát.
+
+**Đạt khi** kết quả hai bên khớp trong sai số đã định, gọi theo lô và không giữ tham chiếu đã hết hạn. Nếu Rust không cải thiện hiệu năng, ghi kết quả và chỉ giữ ở nơi có lợi về an toàn, dùng chung hoặc tốc độ.
+
+## Chặng 5. Beauty và AR khuôn mặt
+
+**Học** điểm mốc khuôn mặt, hệ tọa độ camera và màn hình, phép biến đổi, mặt nạ và xử lý bất đồng bộ.
+
+- Chạy Face Landmarker cho một người. Bắt đầu ở tần suất thấp hơn video, bỏ qua khung cũ khi AI đang bận. Đo tuổi của kết quả tại lúc vẽ.
+- Vẽ điểm mốc để kiểm tra xoay, crop và lật. Gắn kính ảo theo mắt, thử nghiêng đầu và quay ngang.
+- Làm mịn có giới hạn vùng da, giữ chi tiết mắt và môi. Sau đó thử biến dạng lưới nhẹ để chỉnh khuôn mặt. Có nút trả về ảnh gốc.
+- Khi mất mặt, giảm dần rồi tắt hiệu ứng. Không để sticker đứng yên giữa màn hình.
+
+**Đạt khi** người xem thấy kính bám đúng mặt, không lật sai phía, hiệu ứng biến mất khi người dùng ra khỏi khung. Ghi chi phí riêng của AI và shader.
+
+## Chặng 6. Hiệu ứng nhảy toàn thân
+
+**Học** Pose Landmarker, vận tốc theo thời gian, độ tin cậy, làm mượt quỹ đạo và ghép nhiều lớp hình.
+
+- Dùng tọa độ hai cổ tay để tạo vệt sáng có độ dài theo thời gian. Dùng Rust để thử lọc nhiễu và phát hiện động tác giơ tay.
+- Thử bắt chéo tay, xoay người, nhảy nhanh và đi ra khỏi khung. Ngắt vệt khi mất dấu để tránh nối hai vị trí xa nhau.
+- Thêm từng hiệu ứng độc lập gồm bóng chuyển động, viền sáng theo mặt nạ cơ thể và thay nền. Chỉ bật đồng thời sau khi đo chi phí từng loại.
+
+**Đạt khi** quay được bài thử 60 giây có chuyển động nhanh, xem lại từ phía Mac và xác định được ngưỡng giảm tần suất nhận diện trước khi video bị giật.
+
+## Chặng 7. Nhạc nền, micro và đồng bộ
+
+**Học** PCM, sample rate, kênh âm thanh, bộ đệm, gain, clipping, độ trôi đồng hồ và xử lý tiếng vọng.
+
+- Dùng tín hiệu thử tự tạo hoặc nhạc có quyền sử dụng. Kiểm tra SDK đang dùng cho phép trộn hoặc đưa âm thanh đã xử lý vào track ở đâu trước khi viết bộ trộn.
+- Phát riêng micro, riêng nhạc rồi trộn hai nguồn. Cho phép chỉnh âm lượng độc lập. Thử tai nghe, loa ngoài và thay đổi thiết bị âm thanh.
+- Dùng Rust thử xử lý từng khối PCM. Tránh cấp phát và chờ khóa trên luồng âm thanh. Đo số lần thiếu mẫu.
+- Dùng xung âm kèm chớp sáng để so độ lệch hình và tiếng ở đầu và cuối phiên. Sau đó thử FFT để điều khiển hiệu ứng theo nhạc.
+
+**Đạt khi** máy xem nghe được cả hai nguồn, tắt từng nguồn độc lập, không bị vỡ tiếng ở mức thử và không có độ trôi tăng rõ sau 15 phút.
+
+## Chặng 8. Tương tác và phân quyền
+
+- Dùng dữ liệu LiveKit cho chat thử nghiệm, thả tim và quà mô phỏng. Giới hạn tần suất, gom sự kiện và đặt thời gian hết hạn cho hiệu ứng.
+- Phân biệt hiệu ứng giao diện như tim bay với hiệu ứng cần ghép vào video như vương miện bám đầu. Kiểm tra khi người xem vào muộn.
+- Trước khi mời người ngoài, thay token phát triển bằng endpoint xác thực và cấp quyền theo phòng. Kiểm tra người xem không thể tự phát camera dù sửa giao diện.
+- Thêm khách mời, chia đôi màn hình và PK. Đếm điểm bằng dữ liệu thử. Nếu triển khai quà có giá trị, máy chủ phải xác nhận giao dịch và chống cộng trùng.
+
+**Đạt khi** khách vào hoặc rời không làm host mất track, quyền phát được kiểm tra phía máy chủ, sự kiện đến trùng không tăng điểm hai lần.
+
+## Chặng 9. Duy trì hiệu năng khi máy nóng và mạng yếu
+
+- Chạy liên tục 30 phút, sau đó 60 và 120 phút nếu máy ổn định và còn hạn mức. So sánh 5 phút đầu với 5 phút cuối. Đo trạng thái nhiệt, pin, bộ nhớ, FPS và độ trễ.
+- Khi máy nóng, thử giảm tần suất AI, kích thước ảnh phân tích, số hạt và số lượt shader trước khi hạ FPS hoặc độ phân giải. Tôn trọng cảnh báo nhiệt của hệ điều hành.
+- Khi mất gói hoặc băng thông giảm, quan sát cơ chế thích ứng của WebRTC trước khi can thiệp. Thử Wi-Fi sang mạng di động, mất mạng ngắn và kết nối lại.
+- Đặt khoảng chờ trước khi tăng chất lượng trở lại để tránh thay đổi liên tục. Thử mất camera, cuộc gọi đến và rời phòng trong lúc đang kết nối lại.
+
+**Đạt khi** bản 720p30 qua bài thử 30 phút không crash, không tăng bộ nhớ liên tục, không nhân đôi track sau kết nối lại. Mục tiêu ban đầu trên mạng tốt là FPS nhận trung bình ít nhất 27 và không giảm quá 10% ở cuối phiên so với đầu phiên. Điều chỉnh theo máy dựa trên số liệu.
+
+## Chặng 10. Học server từ phòng thử nghiệm trên Mac
+
+- Vẽ lại hành trình từ token, báo hiệu, ICE, STUN, TURN đến SFU. Giải thích vì sao có thể vào phòng nhưng chưa chắc đã nhận được video.
+- Chạy LiveKit Server trên Mac trong mạng thử nghiệm riêng. Dùng địa chỉ LAN của Mac từ điện thoại. Giữ cấu hình phát triển trong mạng tin cậy, không mở cổng ra Internet.
+- Dùng cùng ứng dụng để so sánh Cloud và local. Thử thêm một người xem khi có thiết bị, đo lưu lượng gửi và nhận ở từng đầu.
+- Nghiên cứu simulcast và cách người xem chọn lớp hình phù hợp. Lập bảng chi phí theo số người xem, thời lượng và bitrate thực nhận.
+
+**Đạt khi** đổi được máy chủ qua cấu hình, mô tả rõ vai trò của ứng dụng, dịch vụ cấp token và SFU, giải thích được giới hạn đường truyền tại nhà.
+
+## Chặng 11. Chọn hướng nâng cao từ số liệu
+
+| Khi gặp vấn đề | Thí nghiệm tiếp theo |
+|---|---|
+| CPU bị nghẽn ở một thuật toán | So sánh Rust thông thường với SIMD trên ARM bằng cùng bộ dữ liệu |
+| GPU bị nghẽn | Giảm số lượt render và texture trung gian, sau đó mới đánh giá Vulkan hoặc wgpu |
+| Camera mặc định thiếu điều khiển cần thiết | Thử bộ thu Camera2 riêng và đo lại số lần sao chép, độ trễ, độ ổn định |
+| Cần phát cho đông khán giả | Dùng OBS, FFmpeg và HLS trong mạng thử nghiệm, đo độ trễ so với WebRTC. Học vai trò RTMP, SRT và CDN |
+| Cần hỗ trợ iOS | Tách phần Rust ít phụ thuộc Android, dùng cùng bộ kiểm thử và đánh giá Swift, Metal |
+| Chuẩn bị mở phòng công khai | Hoàn thành xác thực, phân quyền, giới hạn sử dụng, báo cáo, chặn và kiểm duyệt trước khi mở |
+
+## Mẫu nhật ký đo
+
+Mỗi lần thử ghi ngày, bản build, máy, hệ điều hành, codec thực dùng, mạng, trạng thái sạc, thời lượng, cảnh quay và số người xem. Khi so sánh hai bản, để máy trở về trạng thái nhiệt tương đương. Chạy ít nhất 3 lượt cho bài thử ngắn và ghi cả lượt xấu.
+
+| Chỉ số | Gốc | Bật hiệu ứng | Sau tối ưu |
+|---|---|---|---|
+| Độ phân giải và FPS thu, gửi, nhận | | | |
+| Thời gian xử lý mỗi frame p50 và p95, ms | | | |
+| Độ trễ đầu cuối trung vị và lớn nhất, ms | | | |
+| Bitrate, jitter, mất gói | | | |
+| CPU, GPU nếu đo được, bộ nhớ | | | |
+| Trạng thái nhiệt, pin hao trong cùng thời lượng | | | |
+| Độ lệch hình tiếng, số lần đứng hình | | | |
+
+p95 là mức mà 95% mẫu không vượt quá. Ở 30 FPS, hai khung hình liên tiếp cách nhau khoảng 33,3 ms. Đây là nhịp tạo hình, không phải giới hạn độ trễ từ điện thoại đến máy xem. Nếu không đo được chỉ số nào, ghi rõ lý do thay vì điền số 0.
+
+Sau mỗi thử nghiệm, trả lời ba câu hỏi. Nút thắt nằm ở đâu? Thay đổi nào có tác dụng? Chất lượng hình ảnh hoặc thời lượng pin phải đánh đổi bao nhiêu?
+
+## Tài liệu trực tiếp cho từng nhóm bài
+
+- [LiveKit Android và VideoProcessor](https://docs.livekit.io/reference/client-sdk-android/livekit-android-sdk/io.livekit.android.room.participant/-local-participant/create-video-track.html), [token phát triển](https://docs.livekit.io/frontends/build/authentication/development-token-server/), [hạn mức Cloud](https://docs.livekit.io/deploy/admin/quotas-and-limits/)
+- [CameraX Image Analysis](https://developer.android.com/media/camera/camerax/analyze), [Android OpenGL ES](https://developer.android.com/develop/ui/views/graphics/opengl)
+- [Rust cho Android](https://doc.rust-lang.org/rustc/platform-support/android.html), [Rust và JNI](https://source.android.com/docs/setup/build/rust/building-rust-modules/android-rust-patterns), [chi phí giao tiếp JNI](https://developer.android.com/ndk/guides/jni-tips)
+- [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker), [Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)
+- [Android System Tracing](https://developer.android.com/topic/performance/tracing), [Thermal API](https://developer.android.com/games/optimize/adpf/thermal)
+- [Chạy LiveKit trên máy cá nhân](https://docs.livekit.io/transport/self-hosting/local/), [cấp token bằng backend](https://docs.livekit.io/frontends/build/authentication/endpoint/)
