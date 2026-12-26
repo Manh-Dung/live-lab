@@ -327,10 +327,76 @@ Các chặng dưới đây đang đề xuất tại mốc `2fc387c`. Chặng 10 
 - So sánh lượt B và C với cùng đầu vào. Làm chậm bên nhận texture trong bộ thử, đổi camera và kích thước, tạo lại EGL khi còn frame đang mượn.
 - **Đạt khi** không ghi đè texture đang dùng, không cấp phát vượt giới hạn pool, có số đếm frame bỏ khi hết chỗ. Sau dừng, số lượt mượn chưa trả về 0. Viewer thấy filter đúng chiều và không xuất hiện frame thuộc nguồn cũ.
 
+**Kết quả 26/12/2026 trên Redmi Note 9 Pro, Adreno 618, bản debug, box-adb.** Chi tiết cơ chế ở mục 14.2 của [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- Trước sửa, giữ frame 1 và gửi frame 2, 3 làm mẫu Y của frame 1 đổi từ 23 thành 36. Sau sửa, giữ nguyên mẫu qua các lần gửi, trả ô giữa trước, đổi rộng 64 sang 96 và tạo lại EGL trong khi vẫn giữ frame 1. Khi đủ ba lượt mượn, frame 4 bị bỏ đúng một lần. Sau trả hết còn 0 lượt mượn.
+- Viewer WebRTC cục bộ giải mã 67/72 frame tổng hợp ở lượt cuối. Mẫu trên/dưới lần lượt là 145/23 rồi 145/78, U bằng 128, xoay 90 độ. Không thấy mẫu cũ quay lại sau chuyển mức trong các frame nhận được. Chưa quy nguyên nhân năm frame thiếu cho pool. Đây là thử hai peer cùng máy, chưa xác minh đường qua SFU hoặc encoder phần cứng.
+- Xem trước camera thật khi bật shader, chuyển camera 1 sang 0 rồi về 1. Đỉnh 3 ô, trả 269 lượt, 0 lần hết chỗ, 0 callback bị loại vì cũ. Sau dừng còn 0 lượt mượn và 0 luồng LiveLabOutput.
+- 43 unit test và 4 bài thử thiết bị đạt. Để lặp lại, build assembleDebug và assembleDebugAndroidTest, cài hai APK bằng box-adb rồi chạy `am instrument -w -e class com.livelab.app.adapter.GpuOutputTest com.livelab.app.test/androidx.test.runner.AndroidJUnitRunner`. Đọc log LiveLabBench và LiveLabFrame.
+
+| Lượt | B chuyển nguyên p50 / p95 (ms) | C shader xám p50 / p95 (ms) |
+|---|---:|---:|
+| 1 | 0,280 / 0,381 | 5,379 / 6,632 |
+| 2 | 0,480 / 0,830 | 4,733 / 6,864 |
+| 3 | 0,451 / 1,758 | 5,138 / 6,717 |
+
+Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi lấy 40 mẫu mỗi chế độ. Đo từ lúc gửi tác vụ đến khi lấy frame tại sink cục bộ, gồm tạo mẫu và chuyển luồng. Lượt B không đợi GPU hoàn tất. Không dùng chênh lệch làm thời gian shader thuần, FPS phát hoặc độ trễ mạng. Chưa đo riêng lượng bộ nhớ đồ họa của driver.
+
+**Kiểm chứng qua LiveKit Cloud ngày 26/12/2026 (Redmi Note 9 Pro `joyeuse` debug + Mac viewer `livekit` Python, phòng `live-lab-10b`, gói Build `1 GB / 50 GB`, `$0.00`, tắt Development Token Server ngay sau thử).** Tắt AR, tắt micro trên host, để máy tự giữ `1280 × 720 rot=270 OES`. Mỗi lượt làm nóng 4 s rồi đo 12 s phía Mac. Do `input swipe` không chạm sát biên `0%`, ba lượt B thực tế chạy shader mức thấp (`6–16%`) và ba lượt C chạy mức cao (`82–90%`); chưa có lượt `0.0` tuyệt đối trong cùng lô này.
+
+| Lượt | `grayscale` thực | Độ phân giải / FPS nhận | `dt` p50 / p95 (ms) | `chroma_mean` (`|U-128|+|V-128|`) | Bitrate (kbps) / jitter / mất gói | `PSS` (KiB) / nhiệt |
+|---|---:|---|---:|---:|---|---|
+| B1 | `0,127` | `720 × 1280` / `9,92` | `101,26 / 104,57` | `4,47` | `2398,1` / `23 ms` / `0` | `275466` / `26,3 °C` (`thermal=0`) |
+| C1 | `0,824` | `720 × 1280` / `9,94` | `100,94 / 104,22` | `0,65` | `2475,2` / `21 ms` / `18` | `278872` / `26,3 °C` (`thermal=0`) |
+| B2 | `0,162` | `720 × 1280` / `9,91` | `101,15 / 104,09` | `4,09` | `2450,6` / `19 ms` / `0` | `283872` / `26,3 °C` (`thermal=0`) |
+| C2 | `0,848` | `720 × 1280` / `10,00` | `100,22 / 103,98` | `1,50` | `2476,7` / `20 ms` / `24` | `281335` / `26,3 °C` (`thermal=0`) |
+| B3 | `0,056` | `720 × 1280` / `9,95` | `100,65 / 104,40` | `6,12` | `2460,4` / `19 ms` / `3` | `276373` / `26,3 °C` (`thermal=0`) |
+| C3 | `0,901` | `720 × 1280` / `9,94` | `100,74 / 104,17` | `0,30` | `2461,4` / `21 ms` / `0` | `280374` / `26,3 °C` (`thermal=0`) |
+
+- Cả sáu lượt đều có `max_video_tracks=1`, `rot=0`, `frames_dropped=0`, `freeze_count=0`, decoder `libvpx`. Độ bão hòa màu (`chroma_mean`) giảm rõ từ `4,09–6,12` xuống `0,30–1,50`, xác nhận GPU shader đi qua SFU LiveKit Cloud sang Mac.
+- Cả B và C đều ở mức `~10 FPS` (`dt p50 ~100–101 ms`) trong điều kiện thử ban đêm (~`23:56`), chưa đạt `30 FPS` của phiên đủ sáng; chưa kết luận được chênh lệch FPS do shader.
+- Bài thử đổi camera 4 lần xen kẽ kéo filter liên tục và rời phòng: không crash (`PID 4554` giữ nguyên), `Output stopped held=0 peak=2 returned=1921 dropped=0 stale=0`, `LiveLabOutput_threads=0`, `Active Camera Clients: []`, `PSS` sau dừng giảm về `193693 KiB` (`90%`, `27,5 °C`, `thermal=0`). Lưu ý: stdout viewer trong bước stress bị rỗng nên chưa có số frame phía nhận riêng cho bước đổi camera.
+- Chưa đo trong lượt này: độ trễ đầu cuối bằng đồng hồ chung, `rtt_ms` (`sub_stats` trả rỗng từ Python SDK), lượt `0%` passthrough tuyệt đối cùng lô, và lượng VRAM riêng của driver. Chưa bắt đầu 10C.
+
+**Phép đo bổ sung 10B ngày 27/12/2026 (`0%` passthrough tuyệt đối vs `~96–100%` grayscale, đối chiếu camera trước và camera sau).** Đã bật tạm rồi tắt lại Development Token Server (`Token server disabled`).
+
+- Camera trước (3 cặp `B1–B3` so với `C1–C3`, `1280 × 720 rot=270 OES`, warmup 3 s, đo 10 s mỗi lượt, `max_video_tracks=1`, `frames_dropped=0`, `freeze_count=0`, `thermal=0`, `27,5 °C`, pin `90% -> 89%`):
+
+| Lượt | `grayscale` thực | FPS nhận | `dt` p50 / p95 (ms) | `chroma_mean` | Bitrate (kbps) / jitter / mất gói | `PSS` (KiB) |
+|---|---:|---:|---:|---:|---|---:|
+| B1 | `0,0` | `9,95` | `100,54 / 103,42` | `11,59` | `2466,9` / `46 ms` / `0` | `227472` |
+| C1 | `0,956` | `9,95` | `100,66 / 103,66` | `0,32` | `2457,4` / `42 ms` / `0` | `263996` |
+| B2 | `0,004` | `9,94` | `100,61 / 103,26` | `11,64` | `2467,5` / `47 ms` / `11` | `265012` |
+| C2 | `0,998` | `10,01` | `100,09 / 102,34` | `0,00` | `2491,8` / `45 ms` / `0` | `260309` |
+| B3 | `0,0` | `9,98` | `99,96 / 103,00` | `7,92` | `2489,6` / `43 ms` / `0` | `262705` |
+| C3 | `1,0` | `9,95` | `100,31 / 102,85` | `0,00` | `2379,5` / `40 ms` / `0` | `266822` |
+
+- Camera sau xác nhận đạt **30 FPS** ở cả `0%` passthrough lẫn `~96%` grayscale (`libvpx`, `rot=0`, `frames_dropped=0`, `packets_lost=0`):
+  - `0%` (`720 × 1280` ổn định, 8 s): `241` frame, **`30,01 FPS`**, `dt p50/p95 = 33,36 / 35,65 ms`, `stalls_100ms=0`, `bitrate 2410,0 kbps`, `jitter 5 ms`. (Một lượt mới khởi động tăng `270×480 -> 540×960` đạt `27,55 FPS`, `dt p50 = 33,33 ms`.)
+  - `0,956` grayscale (`720 × 1280` ổn định, 8 s): `241` frame, **`30,02 FPS`**, `dt p50/p95 = 33,32 / 36,28 ms`, `stalls_100ms=1` (`max 100,92 ms`), `bitrate 2461,8 kbps`, `jitter 10 ms`.
+  - Xác nhận nguyên nhân camera trước tụt `~10 FPS` đến từ nguồn thu/phơi sáng thiếu sáng, không phải GPU shader hay `TextureOutputPool`.
+- Stress đổi camera trên viewer Mac (`20,0 s`, 2 lần đổi camera sau -> trước -> sau xen kẽ kéo filter `0%` / `~100%`): `472` frame, `timed_out=false`, `dt p50/p95/max = 33,27 / 76,40 / 1023,73 ms`, `stalls_250ms=2` (khớp 2 lần đổi camera), `sizes=["720x1280"]`, `rotations=[0]`, `chroma_min=0,0`, `chroma_max=12,35`, `max_video_tracks=1`, `final_active_tracks=1`.
+- Dọn dẹp sau rời phòng: lượt 4 lần đổi camera ghi nhận `Output stopped held=0 peak=2 returned=1654 dropped=0 stale=1` (`LiveLabOutput_threads=0`, `Active Camera Clients: []`, `PSS 167600 KiB`); lượt 2 lần đổi camera ghi nhận `Output stopped held=0 peak=2 returned=1019 dropped=0 stale=0` (`LiveLabOutput_threads=0`, `Active Camera Clients: []`, `PSS 158186 KiB`). Chưa bắt đầu 10C.
+
 ### Chặng 10C. Quyền, vòng đời và nối lại (P0)
 
 - Thử từ chối quyền lần đầu, từ chối vĩnh viễn, mở Cài đặt, thu hồi khi đang thu, khóa màn hình, cuộc gọi và đổi tai nghe. Thử mất mạng ngắn, mất hẳn, đổi Wi-Fi sang 4G và dừng giữa lúc nối lại.
 - **Đạt khi** UI phân biệt đang kết nối, nối lại, đã dừng và lỗi. Sau phục hồi, đúng một track mỗi nguồn đã chọn, giữ trạng thái tắt micro. Sau ra nền hoặc mất quyền phải có thao tác mới để phát. Hủy màn hình cuối cùng phải giải phóng cả hai bộ phân tích AI.
+
+**Tiến độ mã nguồn 27/12/2026 (chưa commit, chưa thử hết trên máy thật):**
+- `LiveLabViewModel.onCleared()` đã gọi trực tiếp `liveSession.close()` (không chạy qua `viewModelScope` đã hủy), kéo theo `releaseSession()`, `faceAnalyzer.release()` và `poseAnalyzer.release()`.
+- Đã khóa đồng bộ `release()` và chặn `ensureExecutor()` sau khi `released = true` trong cả `MediaPipeFaceAnalyzer` lẫn `MediaPipePoseAnalyzer` để tránh luồng AI mồ côi khi đóng màn hình cuối cùng.
+- Quyền: bổ sung `permissionsPermanentlyDenied` vào `SessionState`, `MainActivity` phân biệt từ chối vĩnh viễn bằng `shouldShowRequestPermissionRationale`, `LiveLabScreen` đổi nút sang `Mở Cài đặt` (`ACTION_APPLICATION_DETAILS_SETTINGS`), và `ON_RESUME` tự gọi `refreshPermissions()` để xóa cờ khi quyền đã cấp lại.
+- Reconnect: bổ sung `reconcileAfterReconnect(sessionId, micMuted)` trên `LiveSession` / `LiveKitLiveSession` để đối chiếu `videoTrackPublications` / `audioTrackPublications` và áp lại `localAudio.enabled = !micMuted` trước khi chuyển `RECONNECTING -> LIVE`. Nếu thiếu hoặc lệch track thì chuyển `ERROR` (`PUBLISH_FAILED`) và dừng phiên thay vì báo `LIVE` sai.
+- Kiểm tra: `46/46` unit test đạt (gồm 3 bài mới cho từ chối vĩnh viễn, đối chiếu sau reconnect và dừng giữa lúc reconnect), `lintDebug` `0` lỗi / `8` cảnh báo, `assembleDebug` và `assembleRelease` đạt.
+
+**Kiểm thử thiết bị thật ngày 27/12/2026 (Redmi Note 9 Pro `joyeuse`, Android 12 API 31, bản debug cài bằng `box-adb`):**
+- Ra nền (`HOME`) khi đang xem trước: `Active Camera Clients` từ có client về `[]`, quay lại hiển thị `Đã dừng | Mở xem trước`, không tự phát lại.
+- Khóa màn hình (`KEYCODE_SLEEP`) khi đang xem trước: `Active Camera Clients` về `[]`, mở khóa quay lại hiển thị `Đã dừng | Mở xem trước`, không tự phát lại.
+- Thu hồi quyền `CAMERA` khi đang xem trước (`pm revoke`): Android dừng tiến trình, mở lại về `Nghỉ | Cấp quyền`, `Active Camera Clients: []`.
+- Từ chối quyền lần đầu -> nút giữ nguyên `Cấp quyền`. Từ chối lần 2 (vĩnh viễn trên Android 12) -> nút tự đổi sang `Mở Cài đặt`. Bấm `Mở Cài đặt` mở đúng `com.miui.securitycenter/com.miui.appmanager.ApplicationsDetailsActivity`. Cấp lại quyền rồi `ON_RESUME` -> tự xóa cờ và hiển thị lại `Mở xem trước | Vào phòng`.
+- Lưu ý về đóng Activity bằng `KEYCODE_BACK`: khi bật cả `Kính ảo` và `Vệt tay`, `ps -T` thấy `[livelab-face-ai, livelab-pose-ai, LiveLabOutput-0/1/2]`. Sau `KEYCODE_BACK`, camera về `[]` và 3 luồng `LiveLabOutput` đã tắt hết, nhưng Android 12 chỉ đưa root launcher Activity sang `paused` (`visible=false`) thay vì gọi `finish()`/`onCleared()`, nên hai luồng AI vẫn chờ theo vòng đời Activity cho tới khi bị hủy hẳn.
+- Chưa thử trên thiết bị thật: cuộc gọi đến, đổi tai nghe, mất mạng ngắn / mất hẳn, đổi Wi-Fi sang 4G và dừng giữa lúc SDK đang nối lại.
 
 ### Chặng 10D. Chat, tim và điều phối sự kiện (P1)
 

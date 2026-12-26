@@ -350,6 +350,18 @@ Miền nghiệp vụ giữ luật chuyển trạng thái, nguồn bắt buộc t
 - Khi đổi nguồn, ngừng cấp từ thế hệ cũ. Thu hồi đúng thế hệ, không xóa ID cũ trong context mới. Nếu chưa chứng minh được an toàn, vô hiệu hóa hiệu ứng trang trí hoặc dừng video cần che. Trên iOS kiểm tra riêng vòng đời CVPixelBuffer và hoàn tất lệnh Metal.
 - Bài thử giữ một đầu ra qua nhiều frame kế tiếp, trả sai thứ tự và dừng khi còn bên mượn. Theo dõi số đang mượn, đỉnh sử dụng, thời gian chờ, số bỏ và số trả muộn. Đối chiếu mẫu hình đánh số ở viewer trước khi kết luận zero-copy tại từng ranh giới.
 
+#### Quyết định 10B trên Android ngày 26/12/2026
+
+Đã đối chiếu AAR của LiveKit Android 2.32.0 và `io.github.webrtc-sdk:android-prefixed:150.7871.10` với [SurfaceTextureHelper](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/android/api/org/webrtc/SurfaceTextureHelper.java), [TextureBufferImpl](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/android/src/java/org/webrtc/TextureBufferImpl.java), [BufferQueue](https://source.android.com/docs/core/graphics/arch-bq-gralloc) và [đồng bộ Android](https://source.android.com/docs/core/graphics/sync). Khi nâng SDK, kiểm tra lại thứ tự callback ở bản đóng gói.
+
+1. Một callback trả tham chiếu cho FBO dùng chung không xác nhận GPU ở context khác đã đọc xong. API TextureBuffer của bản này không trao đổi fence đầu ra với mọi consumer. Chọn đường SurfaceTexture của SDK, không chèn glFinish mỗi frame. WebRTC và Android thực hiện phần đồng bộ hàng đợi đồ họa.
+2. `TextureLeases` giới hạn ba lượt đang xử lý hoặc đang được giữ, kể cả khi thay pool. Mỗi lượt có số thứ tự và quyền trả đúng ô. Đã hết chỗ thì bỏ frame mới, không gửi xen frame gốc. `TextureOutputPool` tạo từng ô khi cần. Mỗi ô có một EGL window surface và một SurfaceTextureHelper với context chia sẻ riêng. Ba ô không giới hạn tổng buffer nội bộ mà driver và BufferQueue cấp phát.
+3. Luồng camera vẽ shader trực tiếp lên surface của ô, swap rồi khôi phục draw/read surface cũ. Giữ FBO thu nhỏ riêng cho AI. Luồng helper gọi updateTexImage, cung cấp texture OES với transform của hệ thống. Chuyển tiếp đúng rotation và timestamp nguồn. Tuần tự hóa việc giao cho sink và bỏ kết quả về trễ sau frame mới, passthrough, đổi nguồn hoặc dừng.
+4. Khi tham chiếu cuối được trả, bản SDK này đưa returnTextureFrame vào hàng đợi của helper trước khi gọi `FrameRefMonitor.onDestroyBuffer`. Callback trả lượt mượn logic. Lần cập nhật texture tiếp theo vẫn do helper điều phối. Khi đóng, dừng listener trên luồng helper, trả cả lượt chưa nhận callback và để helper hoãn hủy nếu còn bên đọc. Tách shader cũ trước khi gửi công việc giải phóng về context sở hữu.
+5. Nếu EGL không hỗ trợ surface hoặc shader lỗi, tắt hiệu ứng trang trí cho lần thu đó. Để quay về đường gốc, chọn Tắt AR và cường độ 0%. Không dùng fallback này cho lớp che riêng tư. Chi phí tăng gồm luồng helper, chuyển surface và buffer đồ họa. Chưa xác nhận zero-copy toàn đường, thời gian GPU riêng hoặc đỉnh VRAM. Không suy rộng sang Metal.
+
+Bộ thử dùng [AndroidX Test Runner 1.7.0](https://developer.android.com/jetpack/androidx/releases/test) và JUnit chỉ trong androidTest. Hai PeerConnection dùng WebRTC sẵn có, video tổng hợp và codec phần mềm trên cùng thiết bị. Không có máy chủ riêng, không cần token và không lưu ảnh. Phép đọc I420 trong bộ thử phục vụ đối chiếu mẫu. Xem số đo và giới hạn tại chặng 10B của [ROADMAP.md](ROADMAP.md).
+
 ### 14.3. Điều phối tương tác và cập nhật UI (10D)
 
 | Nhu cầu | Cơ chế | Khi quá tải hoặc hủy |
