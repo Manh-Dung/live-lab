@@ -300,6 +300,63 @@ class LiveSessionCoordinatorTest {
         assertEquals(2, live.stopCalls)
     }
 
+    @Test
+    fun permanentPermissionDenial_setsFlagAndClearsWhenGranted() = runTest {
+        val access = FakeSessionAccess(false)
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(access, live, scope = backgroundScope)
+        coordinator.refreshPermissions(permanentlyDenied = true)
+        assertTrue(coordinator.state.value.permissionsPermanentlyDenied)
+        access.granted = true
+        coordinator.refreshPermissions()
+        assertTrue(coordinator.state.value.hasPermissions)
+        assertEquals(false, coordinator.state.value.permissionsPermanentlyDenied)
+    }
+
+    @Test
+    fun reconnect_reconcilesMicMuteAndStopsOnMismatch() = runTest {
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        runCurrent()
+        coordinator.joinRoom("wss://test", "one")
+        coordinator.toggleMicMute()
+        val sid = coordinator.state.value.sessionId
+        live.emit(SessionEvent.Reconnecting(sid))
+        runCurrent()
+        assertEquals(SessionPhase.RECONNECTING, coordinator.state.value.phase)
+        live.emit(SessionEvent.Reconnected(sid))
+        runCurrent()
+        assertEquals(SessionPhase.LIVE, coordinator.state.value.phase)
+        assertEquals(listOf(sid to true), live.reconcileCalls)
+
+        live.reconcileResult = Result.failure(IllegalStateException("missing track"))
+        live.emit(SessionEvent.Reconnecting(sid))
+        runCurrent()
+        live.emit(SessionEvent.Reconnected(sid))
+        runCurrent()
+        assertEquals(SessionPhase.ERROR, coordinator.state.value.phase)
+        assertEquals(SessionError.PUBLISH_FAILED, coordinator.state.value.error)
+        assertEquals(1, live.stopCalls)
+    }
+
+    @Test
+    fun stopDuringReconnect_ignoresLateReconnectedEvent() = runTest {
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        runCurrent()
+        coordinator.joinRoom("wss://test", "one")
+        val sid = coordinator.state.value.sessionId
+        live.emit(SessionEvent.Reconnecting(sid))
+        runCurrent()
+        assertEquals(SessionPhase.RECONNECTING, coordinator.state.value.phase)
+        coordinator.stop()
+        live.emit(SessionEvent.Reconnected(sid))
+        runCurrent()
+        assertEquals(SessionPhase.STOPPED, coordinator.state.value.phase)
+        assertEquals(1, live.stopCalls)
+        assertTrue(live.reconcileCalls.isEmpty())
+    }
+
     private class FakeSessionAccess(
         var granted: Boolean,
         private val pendingCredentials: CompletableDeferred<Result<SessionCredentials>>? = null,
@@ -325,10 +382,16 @@ class LiveSessionCoordinatorTest {
             _events.emit(SessionEvent.Disconnected(id))
         }
 
+        suspend fun emit(event: SessionEvent) {
+            _events.emit(event)
+        }
+
         private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
         override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo
 
         var previewResult = Result.success(Unit)
+        var reconcileResult = Result.success(Unit)
+        val reconcileCalls = mutableListOf<Pair<Long, Boolean>>()
         var startPreviewCalls = 0
         var onConnect: suspend () -> Unit = {}
         var connectCalls = 0
@@ -362,6 +425,14 @@ class LiveSessionCoordinatorTest {
         ): Result<Unit> = Result.success(Unit)
 
         override suspend fun setMicMuted(sessionId: Long, muted: Boolean) = Unit
+
+        override suspend fun reconcileAfterReconnect(
+            sessionId: Long,
+            micMuted: Boolean,
+        ): Result<Unit> {
+            reconcileCalls += sessionId to micMuted
+            return reconcileResult
+        }
 
         override suspend fun stop() {
             stopCalls += 1
