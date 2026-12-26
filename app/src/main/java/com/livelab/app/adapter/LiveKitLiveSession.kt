@@ -168,6 +168,7 @@ class LiveKitLiveSession(
     ): Result<Unit> = runCatching {
         check(activeSessionId == sessionId) { "Stale session" }
         val track = checkNotNull(videoTrack) { "No active video track" }
+        videoProcessor.retireOutput()
         track.switchCamera(position = targetFacing.toCameraPosition())
         faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
         poseAnalyzer.updateSessionContext(sessionId, sourceGeneration)

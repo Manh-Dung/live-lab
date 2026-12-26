@@ -22,11 +22,9 @@ import livekit.org.webrtc.GlShader
 import livekit.org.webrtc.GlTextureFrameBuffer
 import livekit.org.webrtc.GlUtil
 import livekit.org.webrtc.RendererCommon
-import livekit.org.webrtc.TextureBufferImpl
 import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoProcessor
 import livekit.org.webrtc.VideoSink
-import livekit.org.webrtc.YuvConverter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -62,8 +60,12 @@ class GpuGrayscaleVideoProcessor(
     private var lastLoggedType: String = ""
 
     private var glHandler: Handler? = null
-    private var yuvConverter: YuvConverter? = null
-    private var frameBuffer: GlTextureFrameBuffer? = null
+    private var glContext = EGL14.EGL_NO_CONTEXT
+    private val delivery = Any()
+    internal val leases = TextureLeases()
+    private var output: TextureOutputPool? = null
+    private var outputFailed = false
+    private var capturing = false
     private var analysisFrameBuffer: GlTextureFrameBuffer? = null
     private var analysisReadBuffer: ByteBuffer? = null
     private var oesShader: GlShader? = null
@@ -138,20 +140,29 @@ class GpuGrayscaleVideoProcessor(
         poseAnalyzer?.setEnabled(usePose)
     }
 
+    @Synchronized
     override fun setSink(sink: VideoSink?) {
+        if (sink !== this.sink) retireOutput()
         this.sink = sink
     }
 
+    @Synchronized
     override fun onCapturerStarted(success: Boolean) {
+        retireOutput()
+        capturing = success
         Log.i(TAG, "Capturer started: $success")
     }
 
+    @Synchronized
     override fun onCapturerStopped() {
+        capturing = false
         Log.i(TAG, "Capturer stopped")
         releaseGlResources()
     }
 
+    @Synchronized
     override fun onFrameCaptured(frame: VideoFrame) {
+        if (!capturing) return
         val targetSink = sink ?: return
         val buffer = frame.buffer
         val bufferType = when (buffer) {
@@ -167,9 +178,14 @@ class GpuGrayscaleVideoProcessor(
             bufferType = bufferType,
         )
 
-        if (buffer is VideoFrame.TextureBuffer &&
-            EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
-        ) {
+        val context = EGL14.eglGetCurrentContext()
+        val looper = Looper.myLooper()
+        if (buffer is VideoFrame.TextureBuffer && context != EGL14.EGL_NO_CONTEXT && looper != null) {
+            if (context != glContext || looper != glHandler?.looper) {
+                releaseGlResources()
+                glContext = context
+                glHandler = Handler(looper)
+            }
             maybeSampleForAnalysis(buffer = buffer, rotation = frame.rotation, timestampNs = frame.timestampNs)
         }
 
@@ -178,45 +194,49 @@ class GpuGrayscaleVideoProcessor(
         val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
         val activePose = currentPoseSnapshot(mode)
         val needsRender = intensity > PASSTHROUGH_EPSILON || activeFace != null || activePose != null
-        if (!needsRender || buffer !is VideoFrame.TextureBuffer) {
-            targetSink.onFrame(frame)
+        if (!needsRender || buffer !is VideoFrame.TextureBuffer ||
+            context == EGL14.EGL_NO_CONTEXT || looper == null || outputFailed
+        ) {
+            passthrough(targetSink, frame)
             return
         }
 
-        if (EGL14.eglGetCurrentContext() == EGL14.EGL_NO_CONTEXT) {
-            targetSink.onFrame(frame)
-            return
-        }
-
-        val processedBuffer = try {
-            renderGrayscale(
-                buffer = buffer,
-                rotation = frame.rotation,
-                intensity = intensity,
-                snapshot = activeFace,
-                poseSnapshot = activePose,
-                overlayMode = mode,
-                overlayAlpha = faceAlpha,
-            )
-        } catch (t: Throwable) {
-            Log.w(TAG, "GPU shader failed, falling back to passthrough", t)
-            null
-        }
-
-        if (processedBuffer == null) {
-            targetSink.onFrame(frame)
-            return
-        }
-
-        val outFrame = VideoFrame(processedBuffer, frame.rotation, frame.timestampNs)
         try {
-            targetSink.onFrame(outFrame)
-        } finally {
-            outFrame.release()
+            val current = output
+            if (current != null && (current.width != buffer.width || current.height != buffer.height)) {
+                retireOutput()
+            }
+            val pool = output ?: TextureOutputPool(
+                leases, delivery, targetSink, buffer.width, buffer.height,
+            ).also { output = it }
+            pool.render(frame) {
+                renderGrayscale(buffer, frame.rotation, intensity, activeFace, activePose, mode, faceAlpha)
+            }
+        } catch (error: RuntimeException) {
+            retireOutput()
+            outputFailed = true
+            Log.w(TAG, "Decorative shader disabled for this capture", error)
+            passthrough(targetSink, frame)
         }
     }
 
+    private fun passthrough(targetSink: VideoSink, frame: VideoFrame) {
+        synchronized(delivery) {
+            leases.invalidate()
+            targetSink.onFrame(frame)
+        }
+    }
+
+    @Synchronized
+    internal fun retireOutput() {
+        synchronized(delivery) { leases.invalidate() }
+        output?.close()
+        output = null
+    }
+
+    @Synchronized
     fun release() {
+        capturing = false
         releaseGlResources()
     }
 
@@ -277,26 +297,16 @@ class GpuGrayscaleVideoProcessor(
         poseSnapshot: PoseTrailSnapshot?,
         overlayMode: FaceOverlayMode,
         overlayAlpha: Float,
-    ): VideoFrame.TextureBuffer? {
-        val looper = Looper.myLooper() ?: return null
-        if (glHandler == null) {
-            glHandler = Handler(looper)
-        }
-        val handler = glHandler ?: return null
-
-        val converter = yuvConverter ?: YuvConverter().also { yuvConverter = it }
-        val fbo = frameBuffer ?: GlTextureFrameBuffer(GLES20.GL_RGBA).also { frameBuffer = it }
+    ) {
         val width = buffer.width
         val height = buffer.height
-        fbo.setSize(width, height)
-
         val isOes = buffer.type == VideoFrame.TextureBuffer.Type.OES
         val shader = ensureShader(isOes)
         val texMatrixLoc = if (isOes) oesTexMatrixLoc else rgbTexMatrixLoc
         val intensityLoc = if (isOes) oesIntensityLoc else rgbIntensityLoc
         val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(buffer.transformMatrix)
 
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo.frameBufferId)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -324,20 +334,6 @@ class GpuGrayscaleVideoProcessor(
                 FaceOverlayMode.OFF, FaceOverlayMode.WRIST_TRAILS -> Unit
             }
         }
-
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        GLES20.glFlush()
-
-        return TextureBufferImpl(
-            width,
-            height,
-            VideoFrame.TextureBuffer.Type.RGB,
-            fbo.textureId,
-            Matrix(),
-            handler,
-            converter,
-            null,
-        )
     }
 
     private fun prepareLandmarkMatrix(rotation: Int) {
@@ -754,52 +750,30 @@ class GpuGrayscaleVideoProcessor(
         )
     }
 
+    @Synchronized
     private fun releaseGlResources() {
-        val handler = glHandler
-        if (handler == null) {
-            releaseGlResourcesNow()
-            return
-        }
-        if (Looper.myLooper() == handler.looper) {
-            releaseGlResourcesNow()
-        } else {
-            handler.post { releaseGlResourcesNow() }
-        }
-    }
-
-    private fun releaseGlResourcesNow() {
-        try {
-            oesShader?.release()
-        } catch (_: Throwable) {
-        }
-        try {
-            rgbShader?.release()
-        } catch (_: Throwable) {
-        }
-        try {
-            pointShader?.release()
-        } catch (_: Throwable) {
-        }
-        try {
-            frameBuffer?.release()
-        } catch (_: Throwable) {
-        }
-        try {
-            analysisFrameBuffer?.release()
-        } catch (_: Throwable) {
-        }
-        try {
-            yuvConverter?.release()
-        } catch (_: Throwable) {
-        }
+        retireOutput()
+        outputFailed = false
+        val handler = glHandler ?: return
+        val owner = glContext
+        val shaders = listOfNotNull(oesShader, rgbShader, pointShader)
+        val analysis = analysisFrameBuffer
         oesShader = null
         rgbShader = null
         pointShader = null
-        frameBuffer = null
         analysisFrameBuffer = null
         analysisReadBuffer = null
-        yuvConverter = null
         glHandler = null
+        glContext = EGL14.EGL_NO_CONTEXT
+        // Never delete objects from a newer context if the camera restarts first.
+        val cleanup = Runnable {
+            if (EGL14.eglGetCurrentContext() == owner) {
+                shaders.forEach { it.release() }
+                analysis?.release()
+            }
+        }
+        if (Looper.myLooper() == handler.looper) cleanup.run() else handler.post(cleanup)
+        Log.i(TAG, "Output stopped held=${leases.inUse} peak=${leases.peak} returned=${leases.returned} dropped=${leases.dropped} stale=${leases.stale}")
     }
 
     companion object {
