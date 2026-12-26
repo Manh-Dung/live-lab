@@ -47,6 +47,11 @@ class ThermalPolicy(
         return planFor(currentLevel)
     }
 
+    fun pendingRecoveryDelayMs(nowMs: Long): Long? {
+        if (pendingCoolerLevel == null) return null
+        return (pendingCoolerSinceMs + recoveryHoldMs - nowMs).coerceAtLeast(0L)
+    }
+
     fun reset() {
         currentLevel = ThermalLevel.NORMAL
         pendingCoolerLevel = null

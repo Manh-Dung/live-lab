@@ -2,6 +2,8 @@ package com.livelab.app.adapter
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -11,6 +13,7 @@ import com.livelab.app.domain.ThermalPolicy
 
 /**
  * Listens to Android Thermal API (API 29+) and emits debounced [ThermalDegradationPlan] updates.
+ * Schedules a follow-up check after cooldown so recovery happens even without a new OS callback.
  */
 class AndroidThermalMonitor(
     context: Context,
@@ -18,27 +21,44 @@ class AndroidThermalMonitor(
 ) {
     private val powerManager = context.applicationContext.getSystemService(PowerManager::class.java)
     private val policy = ThermalPolicy()
+    private val handler = Handler(Looper.getMainLooper())
     private var lastEmittedLevel: ThermalLevel? = null
     private var registered = false
+
+    private val recoveryRunnable = Runnable {
+        if (!registered || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@Runnable
+        val pm = powerManager ?: return@Runnable
+        evaluateStatus(pm.currentThermalStatus)
+    }
 
     private val listener: PowerManager.OnThermalStatusChangedListener? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             PowerManager.OnThermalStatusChangedListener { status ->
-                val plan = policy.evaluate(status, SystemClock.elapsedRealtime())
-                if (plan.level != lastEmittedLevel) {
-                    lastEmittedLevel = plan.level
-                    Log.i(
-                        TAG,
-                        "status=$status level=${plan.level} " +
-                            "faceMs=${plan.faceAiIntervalMs} poseMs=${plan.poseAiIntervalMs} " +
-                            "allowAi=${plan.allowDecorativeAi}",
-                    )
-                    onPlanChanged(plan)
-                }
+                evaluateStatus(status)
             }
         } else {
             null
         }
+
+    private fun evaluateStatus(status: Int) {
+        handler.removeCallbacks(recoveryRunnable)
+        val nowMs = SystemClock.elapsedRealtime()
+        val plan = policy.evaluate(status, nowMs)
+        if (plan.level != lastEmittedLevel) {
+            lastEmittedLevel = plan.level
+            Log.i(
+                TAG,
+                "status=$status level=${plan.level} " +
+                    "faceMs=${plan.faceAiIntervalMs} poseMs=${plan.poseAiIntervalMs} " +
+                    "allowAi=${plan.allowDecorativeAi}",
+            )
+            onPlanChanged(plan)
+        }
+        val delayMs = policy.pendingRecoveryDelayMs(nowMs)
+        if (registered && delayMs != null) {
+            handler.postDelayed(recoveryRunnable, delayMs)
+        }
+    }
 
     fun start() {
         if (registered || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
@@ -47,15 +67,14 @@ class AndroidThermalMonitor(
         try {
             pm.addThermalStatusListener(l)
             registered = true
-            val initial = policy.evaluate(pm.currentThermalStatus, SystemClock.elapsedRealtime())
-            lastEmittedLevel = initial.level
-            onPlanChanged(initial)
+            evaluateStatus(pm.currentThermalStatus)
         } catch (t: Throwable) {
             Log.w(TAG, "Thermal listener unavailable", t)
         }
     }
 
     fun stop() {
+        handler.removeCallbacks(recoveryRunnable)
         if (!registered || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val pm = powerManager ?: return
         val l = listener ?: return
