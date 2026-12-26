@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Live Lab</string>
+    <string name="phase_idle">Nghỉ</string>
+    <string name="phase_preview">Xem trước</string>
+    <string name="phase_connecting">Đang kết nối</string>
+    <string name="phase_live">Đang phát</string>
+    <string name="phase_reconnecting">Đang nối lại</string>
+    <string name="phase_stopping">Đang dừng</string>
+    <string name="phase_stopped">Đã dừng</string>
+    <string name="phase_error">Lỗi</string>
+    <string name="action_preview">Mở xem trước</string>
+    <string name="action_join_room">Vào phòng</string>
+    <string name="action_leave_room">Rời phòng</string>
+    <string name="action_stop_preview">Tắt xem trước</string>
+    <string name="action_switch_camera">Đổi camera</string>
+    <string name="action_mute_mic">Tắt micro</string>
+    <string name="action_unmute_mic">Bật micro</string>
+    <string name="action_grant_permissions">Cấp quyền</string>
+    <string name="label_server_url">LiveKit Server URL</string>
+    <string name="label_access_token">Token phòng (chỉ lưu trong RAM)</string>
+    <string name="label_camera_front">Camera trước (xem trước soi gương)</string>
+    <string name="label_camera_back">Camera sau</string>
+    <string name="error_permission_denied">Thiếu quyền camera hoặc micro. Cấp quyền rồi thử lại.</string>
+    <string name="error_invalid_config">Kiểm tra Server URL (wss://) và token phòng.</string>
+    <string name="error_connect_failed">Không kết nối được phòng. Kiểm tra mạng và token.</string>
+    <string name="error_publish_failed">Không phát được track camera hoặc micro.</string>
+    <string name="hint_background_stop">Ra nền sẽ dừng thu. Bấm mở lại khi quay về.</string>
+</resources>

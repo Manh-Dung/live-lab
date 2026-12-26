@@ -1,0 +1,277 @@
+package com.livelab.app.presentation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.livelab.app.R
+import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.SessionError
+import com.livelab.app.domain.SessionPhase
+import com.livelab.app.domain.SessionState
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.LocalVideoTrack
+
+private const val DEFAULT_LIVEKIT_URL = "wss://live-lab-qvxfqksb.livekit.cloud"
+
+@Composable
+fun LiveLabScreen(
+    state: SessionState,
+    activeRoom: Room?,
+    previewTrack: LocalVideoTrack?,
+    onRequestPermissions: () -> Unit,
+    onStartPreview: () -> Unit,
+    onJoinRoom: (String, String) -> Unit,
+    onLeaveOrStop: () -> Unit,
+    onSwitchCamera: () -> Unit,
+    onToggleMicMute: () -> Unit,
+) {
+    var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
+    val tokenState = rememberTextFieldState()
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color(0xFF0E1014),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (state.isPreviewActive && previewTrack != null && activeRoom != null) {
+                VideoPreview(
+                    room = activeRoom,
+                    videoTrack = previewTrack,
+                    mirror = state.mirrorPreview,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF161A22)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.hint_background_stop),
+                        color = Color(0xFFB8C0CC),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatusBanner(state = state)
+                state.error?.let { error ->
+                    ErrorBanner(error = error)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color(0xCC0E1014))
+                    .navigationBarsPadding()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!state.isInRoom) {
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text(stringResource(R.string.label_server_url)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedSecureTextField(
+                        state = tokenState,
+                        label = { Text(stringResource(R.string.label_access_token)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (!state.hasPermissions) {
+                    Button(
+                        onClick = onRequestPermissions,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.action_grant_permissions))
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!state.isPreviewActive) {
+                            OutlinedButton(
+                                onClick = onStartPreview,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.action_preview))
+                            }
+                        } else if (!state.isInRoom) {
+                            OutlinedButton(
+                                onClick = onLeaveOrStop,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.action_stop_preview))
+                            }
+                        }
+
+                        if (!state.isInRoom) {
+                            Button(
+                                onClick = { onJoinRoom(serverUrl, tokenState.text.toString()) },
+                                enabled = serverUrl.isNotBlank() && tokenState.text.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.action_join_room))
+                            }
+                        } else {
+                            Button(
+                                onClick = onLeaveOrStop,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFC62828),
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(R.string.action_leave_room))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onSwitchCamera,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.action_switch_camera))
+                        }
+                        OutlinedButton(
+                            onClick = onToggleMicMute,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (state.isMicMuted) {
+                                        R.string.action_unmute_mic
+                                    } else {
+                                        R.string.action_mute_mic
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBanner(state: SessionState) {
+    val phaseText = stringResource(
+        when (state.phase) {
+            SessionPhase.IDLE -> R.string.phase_idle
+            SessionPhase.PREVIEW -> R.string.phase_preview
+            SessionPhase.CONNECTING -> R.string.phase_connecting
+            SessionPhase.LIVE -> R.string.phase_live
+            SessionPhase.RECONNECTING -> R.string.phase_reconnecting
+            SessionPhase.STOPPING -> R.string.phase_stopping
+            SessionPhase.STOPPED -> R.string.phase_stopped
+            SessionPhase.ERROR -> R.string.phase_error
+        },
+    )
+    val cameraText = stringResource(
+        if (state.cameraFacing == CameraFacing.FRONT) {
+            R.string.label_camera_front
+        } else {
+            R.string.label_camera_back
+        },
+    )
+    val indicatorColor = when (state.phase) {
+        SessionPhase.LIVE -> Color(0xFF2E7D32)
+        SessionPhase.CONNECTING, SessionPhase.RECONNECTING -> Color(0xFFEF6C00)
+        SessionPhase.ERROR -> Color(0xFFC62828)
+        else -> Color(0xFF2B3240)
+    }
+
+    Surface(
+        color = indicatorColor,
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                text = phaseText,
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = cameraText,
+                color = Color(0xFFE5EAF0),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(error: SessionError) {
+    val message = stringResource(
+        when (error) {
+            SessionError.PERMISSION_DENIED -> R.string.error_permission_denied
+            SessionError.INVALID_CONFIG -> R.string.error_invalid_config
+            SessionError.CONNECT_FAILED -> R.string.error_connect_failed
+            SessionError.PUBLISH_FAILED -> R.string.error_publish_failed
+            SessionError.CAMERA_SWITCH_FAILED -> R.string.error_publish_failed
+        },
+    )
+    Surface(
+        color = Color(0xFF7F1D1D),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = message,
+            color = Color.White,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}

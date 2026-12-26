@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.LiveLab" parent="android:Theme.Material.NoActionBar" />
+</resources>

@@ -1,0 +1,79 @@
+package com.livelab.app.presentation
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.livelab.app.adapter.AndroidSessionAccess
+import com.livelab.app.adapter.LiveKitLiveSession
+import com.livelab.app.application.LiveSessionCoordinator
+import com.livelab.app.domain.SessionState
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.LocalVideoTrack
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+class LiveLabViewModel(application: Application) : AndroidViewModel(application) {
+    private val access = AndroidSessionAccess(application.applicationContext)
+    private val liveSession = LiveKitLiveSession(
+        context = application.applicationContext,
+        scope = viewModelScope,
+    )
+    private val coordinator = LiveSessionCoordinator(
+        access = access,
+        liveSession = liveSession,
+        scope = viewModelScope,
+    )
+
+    val state: StateFlow<SessionState> = coordinator.state
+    val previewTrack: StateFlow<LocalVideoTrack?> = liveSession.previewTrack
+    val activeRoom: StateFlow<Room?> = liveSession.activeRoom
+
+    fun refreshPermissions() {
+        viewModelScope.launch {
+            coordinator.refreshPermissions()
+        }
+    }
+
+    fun startPreview() {
+        viewModelScope.launch {
+            coordinator.startPreview()
+        }
+    }
+
+    fun joinRoom(serverUrl: String, token: String) {
+        viewModelScope.launch {
+            coordinator.joinRoom(serverUrl = serverUrl, rawToken = token)
+        }
+    }
+
+    fun leaveOrStop() {
+        viewModelScope.launch {
+            coordinator.stop()
+        }
+    }
+
+    fun switchCamera() {
+        viewModelScope.launch {
+            coordinator.switchCamera()
+        }
+    }
+
+    fun toggleMicMute() {
+        viewModelScope.launch {
+            coordinator.toggleMicMute()
+        }
+    }
+
+    fun onAppBackgrounded() {
+        viewModelScope.launch {
+            coordinator.onAppBackgrounded()
+        }
+    }
+
+    override fun onCleared() {
+        viewModelScope.launch {
+            coordinator.stop()
+        }
+        super.onCleared()
+    }
+}

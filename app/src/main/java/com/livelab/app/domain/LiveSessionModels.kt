@@ -1,0 +1,66 @@
+package com.livelab.app.domain
+
+enum class SessionPhase {
+    IDLE,
+    PREVIEW,
+    CONNECTING,
+    LIVE,
+    RECONNECTING,
+    STOPPING,
+    STOPPED,
+    ERROR,
+}
+
+enum class CameraFacing {
+    FRONT,
+    BACK,
+    ;
+
+    fun toggled(): CameraFacing = if (this == FRONT) BACK else FRONT
+}
+
+enum class SessionError {
+    PERMISSION_DENIED,
+    INVALID_CONFIG,
+    CONNECT_FAILED,
+    PUBLISH_FAILED,
+    CAMERA_SWITCH_FAILED,
+}
+
+sealed interface SessionEvent {
+    val sessionId: Long
+
+    data class Reconnecting(override val sessionId: Long) : SessionEvent
+    data class Reconnected(override val sessionId: Long) : SessionEvent
+    data class Disconnected(override val sessionId: Long, val reason: String? = null) : SessionEvent
+}
+
+data class SessionCredentials(
+    val serverUrl: String,
+    val token: String,
+)
+
+data class SessionState(
+    val sessionId: Long = 0L,
+    val sourceGeneration: Long = 0L,
+    val phase: SessionPhase = SessionPhase.IDLE,
+    val cameraFacing: CameraFacing = CameraFacing.FRONT,
+    val isMicMuted: Boolean = false,
+    val hasPermissions: Boolean = false,
+    val statusDetail: String? = null,
+    val error: SessionError? = null,
+) {
+    val isPreviewActive: Boolean
+        get() = phase == SessionPhase.PREVIEW ||
+            phase == SessionPhase.CONNECTING ||
+            phase == SessionPhase.LIVE ||
+            phase == SessionPhase.RECONNECTING
+
+    val isInRoom: Boolean
+        get() = phase == SessionPhase.CONNECTING ||
+            phase == SessionPhase.LIVE ||
+            phase == SessionPhase.RECONNECTING
+
+    val mirrorPreview: Boolean
+        get() = cameraFacing == CameraFacing.FRONT
+}

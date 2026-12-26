@@ -1,0 +1,27 @@
+# Secrets & local config
+local.properties
+secrets.properties
+*.jks
+*.keystore
+*.pem
+*.key
+.env
+.env.*
+
+# Build artifacts
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Tooling artifacts
+.playwright-mcp/

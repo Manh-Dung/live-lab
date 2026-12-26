@@ -1,0 +1,71 @@
+package com.livelab.app
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.livelab.app.presentation.LiveLabScreen
+import com.livelab.app.presentation.LiveLabViewModel
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: LiveLabViewModel by viewModels()
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> viewModel.refreshPermissions()
+                    Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                    else -> Unit
+                }
+            },
+        )
+
+        setContent {
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val previewTrack by viewModel.previewTrack.collectAsStateWithLifecycle()
+            val activeRoom by viewModel.activeRoom.collectAsStateWithLifecycle()
+
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                LiveLabScreen(
+                    state = state,
+                    activeRoom = activeRoom,
+                    previewTrack = previewTrack,
+                    onRequestPermissions = ::requestMediaPermissions,
+                    onStartPreview = viewModel::startPreview,
+                    onJoinRoom = viewModel::joinRoom,
+                    onLeaveOrStop = viewModel::leaveOrStop,
+                    onSwitchCamera = viewModel::switchCamera,
+                    onToggleMicMute = viewModel::toggleMicMute,
+                )
+            }
+        }
+    }
+
+    private fun requestMediaPermissions() {
+        permissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO,
+            ),
+        )
+    }
+}
