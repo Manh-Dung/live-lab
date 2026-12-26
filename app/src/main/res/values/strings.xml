@@ -37,5 +37,7 @@
     <string name="label_music_gain">Nhạc thử: %1$d%%</string>
     <string name="label_chat_hint">Tin nhắn thử</string>
     <string name="action_send_chat">Gửi</string>
+    <string name="action_retry_chat">Thử lại</string>
+    <string name="status_chat_sending">Đang gửi</string>
     <string name="action_send_heart">Tim (%1$d)</string>
 </resources>
