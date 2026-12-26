@@ -436,6 +436,12 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Dùng một lớp video làm mốc. Thử lần lượt simulcast, Dynacast và Adaptive Stream khi SDK hỗ trợ. So sánh VP8 và H.264 trong cùng điều kiện. Thử cửa sổ xem lớn, nhỏ, ẩn và mạng hạn chế.
 - **Đạt khi** có ít nhất ba lượt ngắn mỗi cấu hình, ghi codec thực, lớp gửi và nhận, băng thông, nhiệt, FPS, thời gian hồi phục và chất lượng tiếng. Chọn cấu hình theo số đo. Giữ cấu hình cũ nếu chưa chứng minh lợi ích.
 
+**Chuẩn bị mã nguồn 27/12/2026 (chưa commit):**
+- Miền nghiệp vụ (`LiveSessionModels.kt`): thêm `PublishCodec` (`VP8`, `H264`) và `PublishProfile` (mặc định giữ mốc một lớp VP8: `simulcast=false`, `dynacast=false`, `adaptiveStream=false`).
+- Điều phối và adapter (`SessionContracts.kt`, `LiveSessionCoordinator.kt`, `LiveKitLiveSession.kt`): thêm `setPublishProfile` (khóa khi đang phát/xem trước), truyền `RoomOptions(adaptiveStream, dynacast)` vào `LiveKit.create` và `VideoTrackPublishOptions(simulcast, videoCodec)` khi publish.
+- Ghi nhận kỹ thuật quan trọng trước khi đo H.264: viewer Python (`livekit` 1.4.0) trên Mac báo `FFmpeg H.264 decoder not found`, nên **không** giải mã được H.264. Khi đối chiếu VP8 và H.264 phải dùng trình duyệt Mac (`meet.livekit.io` trên Brave/Safari kèm `chrome://webrtc-internals`) để bảo đảm cùng viewer.
+- Mốc một lớp VP8 đã có số liệu camera sau từ 10B (`720 × 1280`, `30,01–30,02 FPS`, `~2,41–2,46 Mbps`, `jitter 5–10 ms`, `packets_lost=0`, `frames_dropped=0`, `libvpx`). Chưa chạy đủ 3 lượt H.264, simulcast, Dynacast và Adaptive Stream.
+
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 
 - Tách số liệu host và viewer. Đối chiếu một khoảng đo với thống kê WebRTC trên Mac. Mô phỏng nóng lên, nguội ổn định và nóng lại trước mốc phục hồi.
