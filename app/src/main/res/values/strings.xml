@@ -40,4 +40,9 @@
     <string name="action_retry_chat">Thử lại</string>
     <string name="status_chat_sending">Đang gửi</string>
     <string name="action_send_heart">Tim (%1$d)</string>
+    <string name="role_host">Host (Phát)</string>
+    <string name="role_viewer">Viewer (Xem)</string>
+    <string name="viewer_waiting_host">Đang chờ host phát video</string>
+    <string name="viewer_host_live">Host đang phát</string>
+    <string name="viewer_participants_count">Người tham gia: %1$d</string>
 </resources>
