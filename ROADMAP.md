@@ -447,6 +447,11 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Tách số liệu host và viewer. Đối chiếu một khoảng đo với thống kê WebRTC trên Mac. Mô phỏng nóng lên, nguội ổn định và nóng lại trước mốc phục hồi.
 - **Đạt khi** thông số có đơn vị, thời điểm và nguồn. Không hiển thị dữ liệu thiếu thành 0. Máy nguội đủ 10 giây được đánh giá lại dù không có callback mới. Dừng phiên hủy mọi lịch lấy mẫu và phục hồi.
 
+**Tiến độ mã nguồn 27/12/2026 (chưa commit):**
+- Phục hồi nhiệt không phụ thuộc callback mới: bổ sung `ThermalPolicy.pendingRecoveryDelayMs(nowMs)` và lịch `handler.postDelayed(recoveryRunnable, delayMs)` trong `AndroidThermalMonitor`. Khi nóng lại sẽ hủy lịch cũ; khi dừng phiên (`stop()`) hủy lịch, gỡ listener và `reset()` policy.
+- Mô hình số liệu thuần (`SessionMetrics.kt`): bổ sung `MetricSource` (`HOST_LOCAL`, `VIEWER_WEBRTC`, `THERMAL_API`), `MetricValue<T>` giữ `null` thay vì ép `0` khi thiếu dữ liệu, và `computeBitrateKbps` tự đặt lại đường cơ sở khi đổi SSRC, bộ đếm giảm hoặc thời gian không tăng.
+- Chưa làm trong 10G: bảng UI hiển thị thống kê tách host/viewer trực tiếp trong app và đối chiếu một khoảng đo song song giữa Android và `chrome://webrtc-internals` trên Mac.
+
 ### Chặng 10H. Nghiệm thu phiên dài (P1)
 
 - Bổ sung ba lượt A cùng cấu hình và các lượt B–E ở mục 11 của tài liệu kiến trúc. Đo ít nhất 10 mẫu độ trễ đầu cuối bằng đồng hồ chung. Thử xung âm và chớp sáng ở đầu phiên, phút 15 và cuối phiên. Thử tắt riêng micro và nhạc.
