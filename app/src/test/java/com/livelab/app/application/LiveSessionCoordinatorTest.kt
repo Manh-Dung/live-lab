@@ -7,6 +7,8 @@ import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.ParticipantSummary
+import com.livelab.app.domain.PublishCodec
+import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionError
@@ -490,6 +492,24 @@ class LiveSessionCoordinatorTest {
         assertEquals(5, live.stopCalls)
     }
 
+    @Test
+    fun publishProfile_defaultsToSingleLayerVp8AndLocksWhileInRoom() = runTest {
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        runCurrent()
+        assertEquals(PublishProfile(PublishCodec.VP8, simulcast = false, dynacast = false, adaptiveStream = false), coordinator.state.value.publishProfile)
+
+        val h264Single = PublishProfile(PublishCodec.H264, simulcast = false, dynacast = false, adaptiveStream = false)
+        coordinator.setPublishProfile(h264Single)
+        coordinator.joinRoom("wss://test", "one")
+        runCurrent()
+        assertEquals(h264Single, live.lastPublishProfile)
+
+        coordinator.setPublishProfile(PublishProfile(PublishCodec.VP8, simulcast = true))
+        assertEquals(h264Single, coordinator.state.value.publishProfile)
+        coordinator.stop()
+    }
+
     private class FakeSessionAccess(
         var granted: Boolean,
         private val pendingCredentials: CompletableDeferred<Result<SessionCredentials>>? = null,
@@ -574,14 +594,18 @@ class LiveSessionCoordinatorTest {
             return previewResult
         }
 
+        var lastPublishProfile: PublishProfile? = null
+
         override suspend fun connectAndPublish(
             sessionId: Long,
             sourceGeneration: Long,
             credentials: SessionCredentials,
             facing: CameraFacing,
             micMuted: Boolean,
+            publishProfile: PublishProfile,
         ): Result<Unit> {
             connectCalls += 1
+            lastPublishProfile = publishProfile
             onConnect()
             return connectResult
         }
