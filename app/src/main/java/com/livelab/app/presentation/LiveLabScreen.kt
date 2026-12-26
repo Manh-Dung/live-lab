@@ -1,6 +1,7 @@
 package com.livelab.app.presentation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
@@ -206,27 +208,31 @@ fun LiveLabScreen(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val currentMode = state.effectConfig.faceOverlayMode
                         FilterChip(
                             selected = currentMode == FaceOverlayMode.OFF,
                             onClick = { onFaceOverlayModeChange(FaceOverlayMode.OFF) },
-                            label = { Text(stringResource(R.string.overlay_off)) },
-                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.overlay_off), maxLines = 1) },
                         )
                         FilterChip(
                             selected = currentMode == FaceOverlayMode.LANDMARKS,
                             onClick = { onFaceOverlayModeChange(FaceOverlayMode.LANDMARKS) },
-                            label = { Text(stringResource(R.string.overlay_landmarks)) },
-                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.overlay_landmarks), maxLines = 1) },
                         )
                         FilterChip(
                             selected = currentMode == FaceOverlayMode.GLASSES,
                             onClick = { onFaceOverlayModeChange(FaceOverlayMode.GLASSES) },
-                            label = { Text(stringResource(R.string.overlay_glasses)) },
-                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.overlay_glasses), maxLines = 1) },
+                        )
+                        FilterChip(
+                            selected = currentMode == FaceOverlayMode.WRIST_TRAILS,
+                            onClick = { onFaceOverlayModeChange(FaceOverlayMode.WRIST_TRAILS) },
+                            label = { Text(stringResource(R.string.overlay_trails), maxLines = 1) },
                         )
                     }
 

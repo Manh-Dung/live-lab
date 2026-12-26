@@ -2,7 +2,7 @@ package com.livelab.app.domain
 
 data class WristFilterConfig(
     val minConfidence: Float = 0.5f,
-    val maxGapMs: Long = 120L,
+    val maxGapMs: Long = 260L,
     val baseAlpha: Float = 0.25f,
     val speedGain: Float = 0.15f,
 )

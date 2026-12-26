@@ -173,6 +173,16 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** quay được bài thử 60 giây có chuyển động nhanh, xem lại từ phía Mac và xác định được ngưỡng giảm tần suất nhận diện trước khi video bị giật.
 
+**Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse`, Android 12 API 31)**
+- Model & giấy phép: giữ nguyên `com.google.mediapipe:tasks-vision:0.10.33`, tải `app/src/main/assets/pose_landmarker_lite.task` (`5.5M`, SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`, giấy phép **Apache License 2.0**).
+- Kiến trúc: `MediaPipePoseAnalyzer` (worker `livelab-pose-ai`, chỉ bật khi chọn chip `Vệt tay`, tắt `faceAnalyzer`) trích cổ tay trái (`15`) và phải (`16`), nối qua `WristTrailHistory` (`24` mẫu / `900 ms`) -> **`RustMotionFilter`** (`liblivelab_motion.so`, 4/4 `LOAD` segment căn chỉnh `0x4000`, `cargo test` `6/6`).
+- Tinh chỉnh từ số liệu thật:
+  - Nâng `DEFAULT_MIN_INTERVAL_MS` từ `80 ms` lên `110 ms`: `dropped` giảm từ `+11/4s` (`42 -> 49 -> 53`) xuống `+0/6s` (đứng yên `11` và `15`).
+  - Nâng `maxGapMs` mặc định lên `260 ms` đồng bộ cả `rust/motion-core` lẫn Kotlin để không ngắt nhầm giữa các mẫu Pose cách nhau `110–150 ms` nhưng vẫn ngắt sạch khi mất tay thật (`leftV=0.42 < 0.5 -> leftN=0`).
+  - UI 4 chip (`Tắt AR`, `Điểm mốc`, `Kính ảo`, `Vệt tay`) xếp gọn 1 hàng có `horizontalScroll`; vệt sáng GPU vẽ 2 lớp (glow ngoài + lõi sáng).
+- Số liệu thực đo (`1280 × 720 rot=270 type=OES`): `pose=true`, `leftN=8`, `rightN=8`, `leftV=0.72–0.99`, `rightV=0.76–0.99`, `inf=69–74 ms`, `age=71–74 ms`, `dropped=15` (không tăng), không crash. Xác nhận vệt sáng hồng magenta nối liền mạch dọc cổ tay phải qua ảnh chụp thật.
+- Chưa chạy: bài thử nhảy 60 giây phát lên Mac viewer, bóng chuyển động, viền sáng phân vùng và thay nền.
+
 ## Chặng 7. Nhạc nền, micro và đồng bộ
 
 **Học** PCM, sample rate, kênh âm thanh, bộ đệm, gain, clipping, độ trôi đồng hồ và xử lý tiếng vọng.

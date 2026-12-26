@@ -10,7 +10,7 @@ impl Default for WristFilterConfig {
     fn default() -> Self {
         Self {
             min_confidence: 0.5,
-            max_gap_ms: 120,
+            max_gap_ms: 260,
             base_alpha: 0.25,
             speed_gain: 0.15,
         }

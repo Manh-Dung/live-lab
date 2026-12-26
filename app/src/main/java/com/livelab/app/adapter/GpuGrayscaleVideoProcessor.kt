@@ -15,6 +15,8 @@ import com.livelab.app.domain.FaceAnalysisMath
 import com.livelab.app.domain.FaceLandmarkSnapshot
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.PoseTrailSnapshot
+import com.livelab.app.domain.WristTrailSample
 import livekit.org.webrtc.GlShader
 import livekit.org.webrtc.GlTextureFrameBuffer
 import livekit.org.webrtc.GlUtil
@@ -32,6 +34,7 @@ import kotlin.math.hypot
 class GpuGrayscaleVideoProcessor(
     private val onFrameInfo: (FrameDebugInfo) -> Unit,
     private val faceAnalyzer: MediaPipeFaceAnalyzer? = null,
+    private val poseAnalyzer: MediaPipePoseAnalyzer? = null,
 ) : VideoProcessor, EffectControl {
 
     @Volatile
@@ -81,6 +84,10 @@ class GpuGrayscaleVideoProcessor(
         .allocateDirect(GLASSES_LINE_VERTS * 2 * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
+    private val trailVertices: FloatBuffer = ByteBuffer
+        .allocateDirect(MAX_TRAIL_VERTS * 2 * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
     private val landmarkSrcTmp = FloatArray(2)
     private val landmarkDstTmp = FloatArray(2)
     private val landmarkMatrix = Matrix()
@@ -106,7 +113,11 @@ class GpuGrayscaleVideoProcessor(
     override fun applyEffect(config: EffectConfig) {
         grayscaleIntensity = config.clampedIntensity
         faceOverlayMode = config.faceOverlayMode
-        faceAnalyzer?.setEnabled(config.faceOverlayMode != FaceOverlayMode.OFF)
+        val useFace = config.faceOverlayMode == FaceOverlayMode.LANDMARKS ||
+            config.faceOverlayMode == FaceOverlayMode.GLASSES
+        val usePose = config.faceOverlayMode == FaceOverlayMode.WRIST_TRAILS
+        faceAnalyzer?.setEnabled(useFace)
+        poseAnalyzer?.setEnabled(usePose)
     }
 
     override fun setSink(sink: VideoSink?) {
@@ -141,13 +152,14 @@ class GpuGrayscaleVideoProcessor(
         if (buffer is VideoFrame.TextureBuffer &&
             EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
         ) {
-            maybeSampleForFaceAnalysis(buffer = buffer, rotation = frame.rotation, timestampNs = frame.timestampNs)
+            maybeSampleForAnalysis(buffer = buffer, rotation = frame.rotation, timestampNs = frame.timestampNs)
         }
 
         val intensity = grayscaleIntensity
         val mode = faceOverlayMode
-        val (activeSnapshot, overlayAlpha) = currentOverlaySnapshot(mode)
-        val needsRender = intensity > PASSTHROUGH_EPSILON || activeSnapshot != null
+        val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
+        val activePose = currentPoseSnapshot(mode)
+        val needsRender = intensity > PASSTHROUGH_EPSILON || activeFace != null || activePose != null
         if (!needsRender || buffer !is VideoFrame.TextureBuffer) {
             targetSink.onFrame(frame)
             return
@@ -163,9 +175,10 @@ class GpuGrayscaleVideoProcessor(
                 buffer = buffer,
                 rotation = frame.rotation,
                 intensity = intensity,
-                snapshot = activeSnapshot,
+                snapshot = activeFace,
+                poseSnapshot = activePose,
                 overlayMode = mode,
-                overlayAlpha = overlayAlpha,
+                overlayAlpha = faceAlpha,
             )
         } catch (t: Throwable) {
             Log.w(TAG, "GPU shader failed, falling back to passthrough", t)
@@ -189,9 +202,23 @@ class GpuGrayscaleVideoProcessor(
         releaseGlResources()
     }
 
+    private fun currentPoseSnapshot(mode: FaceOverlayMode): PoseTrailSnapshot? {
+        if (mode != FaceOverlayMode.WRIST_TRAILS) return null
+        val analyzer = poseAnalyzer ?: return null
+        val snap = analyzer.latestSnapshot ?: return null
+        if (!snap.hasTrail) return null
+        if (!snap.isCurrentFor(analyzer.currentSessionId(), analyzer.currentSourceGeneration())) {
+            return null
+        }
+        if (snap.ageMs(SystemClock.elapsedRealtimeNanos()) > POSE_HOLD_MS) {
+            return null
+        }
+        return snap
+    }
+
     private fun currentOverlaySnapshot(mode: FaceOverlayMode): Pair<FaceLandmarkSnapshot?, Float> {
         val analyzer = faceAnalyzer ?: return null to 0f
-        if (mode == FaceOverlayMode.OFF) {
+        if (mode != FaceOverlayMode.LANDMARKS && mode != FaceOverlayMode.GLASSES) {
             return null to 0f
         }
         val activeSession = analyzer.currentSessionId()
@@ -229,6 +256,7 @@ class GpuGrayscaleVideoProcessor(
         rotation: Int,
         intensity: Float,
         snapshot: FaceLandmarkSnapshot?,
+        poseSnapshot: PoseTrailSnapshot?,
         overlayMode: FaceOverlayMode,
         overlayAlpha: Float,
     ): VideoFrame.TextureBuffer? {
@@ -269,11 +297,13 @@ class GpuGrayscaleVideoProcessor(
 
         GLES20.glBindTexture(target, 0)
 
-        if (snapshot != null && snapshot.landmarks.isNotEmpty() && overlayAlpha > 0.01f) {
+        if (overlayMode == FaceOverlayMode.WRIST_TRAILS && poseSnapshot != null) {
+            drawWristTrails(poseSnapshot, width, height, rotation)
+        } else if (snapshot != null && snapshot.landmarks.isNotEmpty() && overlayAlpha > 0.01f) {
             when (overlayMode) {
                 FaceOverlayMode.LANDMARKS -> drawLandmarks(snapshot, width, height, rotation, overlayAlpha)
                 FaceOverlayMode.GLASSES -> drawGlasses(snapshot, width, height, rotation, overlayAlpha)
-                FaceOverlayMode.OFF -> Unit
+                FaceOverlayMode.OFF, FaceOverlayMode.WRIST_TRAILS -> Unit
             }
         }
 
@@ -475,13 +505,90 @@ class GpuGrayscaleVideoProcessor(
         return created
     }
 
-    private fun maybeSampleForFaceAnalysis(
+    private fun drawWristTrails(
+        snapshot: PoseTrailSnapshot,
+        width: Int,
+        height: Int,
+        rotation: Int,
+    ) {
+        prepareLandmarkMatrix(rotation)
+        val lineW = (minOf(width, height) * 0.018f).coerceAtLeast(5.0f)
+        val shader = ensurePointShader()
+        shader.useProgram()
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+
+        drawSingleTrail(snapshot.leftTrail, shader, 0.10f, 0.95f, 1.0f, lineW)
+        drawSingleTrail(snapshot.rightTrail, shader, 1.0f, 0.30f, 0.85f, lineW)
+
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun drawSingleTrail(
+        trail: List<WristTrailSample>,
+        shader: GlShader,
+        r: Float,
+        g: Float,
+        b: Float,
+        lineW: Float,
+    ) {
+        if (trail.isEmpty()) return
+        trailVertices.clear()
+        var segVerts = 0
+        for (i in 1 until trail.size) {
+            val prev = trail[i - 1]
+            val curr = trail[i]
+            if (curr.breakTrail) continue
+            if (segVerts + 2 > MAX_TRAIL_VERTS) break
+            putMappedVertex(trailVertices, prev.x, prev.y)
+            putMappedVertex(trailVertices, curr.x, curr.y)
+            segVerts += 2
+        }
+        trailVertices.flip()
+        if (segVerts > 0) {
+            // Soft outer glow pass followed by crisp bright core.
+            GLES20.glLineWidth(lineW * 2.2f)
+            GLES20.glUniform4f(pointColorLoc, r, g, b, 0.38f)
+            shader.setVertexAttribArray("aPosition", 2, trailVertices)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, segVerts)
+
+            GLES20.glLineWidth(lineW)
+            GLES20.glUniform4f(
+                pointColorLoc,
+                (r + 0.35f).coerceAtMost(1f),
+                (g + 0.35f).coerceAtMost(1f),
+                (b + 0.35f).coerceAtMost(1f),
+                1.0f,
+            )
+            shader.setVertexAttribArray("aPosition", 2, trailVertices)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, segVerts)
+        }
+
+        // Draw glowing dot at latest valid wrist position.
+        val last = trail.last()
+        trailVertices.clear()
+        putMappedVertex(trailVertices, last.x, last.y)
+        trailVertices.flip()
+        GLES20.glUniform1f(pointSizeLoc, lineW * 3.0f)
+        GLES20.glUniform4f(pointColorLoc, r, g, b, 0.55f)
+        shader.setVertexAttribArray("aPosition", 2, trailVertices)
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 1)
+
+        GLES20.glUniform1f(pointSizeLoc, lineW * 1.6f)
+        GLES20.glUniform4f(pointColorLoc, 1.0f, 1.0f, 1.0f, 1.0f)
+        shader.setVertexAttribArray("aPosition", 2, trailVertices)
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 1)
+    }
+
+    private fun maybeSampleForAnalysis(
         buffer: VideoFrame.TextureBuffer,
         rotation: Int,
         timestampNs: Long,
     ) {
-        val analyzer = faceAnalyzer ?: return
-        if (!analyzer.tryAcquireSlot()) {
+        val wantPose = faceOverlayMode == FaceOverlayMode.WRIST_TRAILS
+        val acquiredFace = if (!wantPose) faceAnalyzer?.tryAcquireSlot() == true else false
+        val acquiredPose = if (wantPose) poseAnalyzer?.tryAcquireSlot() == true else false
+        if (!acquiredFace && !acquiredPose) {
             return
         }
 
@@ -557,13 +664,18 @@ class GpuGrayscaleVideoProcessor(
             val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
             bitmap.copyPixelsFromBuffer(readBuf)
 
-            analyzer.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
+            if (acquiredFace) {
+                faceAnalyzer?.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
+            } else {
+                poseAnalyzer?.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
+            }
             submitted = true
         } catch (t: Throwable) {
-            Log.w(TAG, "Downscaled face analysis sampling failed", t)
+            Log.w(TAG, "Downscaled analysis sampling failed", t)
         } finally {
             if (!submitted) {
-                analyzer.releaseUnusedSlot()
+                if (acquiredFace) faceAnalyzer?.releaseUnusedSlot()
+                if (acquiredPose) poseAnalyzer?.releaseUnusedSlot()
             }
         }
     }
@@ -689,6 +801,8 @@ class GpuGrayscaleVideoProcessor(
 
         private const val GLASSES_FILL_VERTS = 12
         private const val GLASSES_LINE_VERTS = 22
+        private const val MAX_TRAIL_VERTS = 48
+        private const val POSE_HOLD_MS = 600L
 
         private const val POINT_VERTEX_SHADER = """
             attribute vec4 aPosition;

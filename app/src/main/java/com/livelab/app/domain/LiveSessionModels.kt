@@ -44,6 +44,7 @@ enum class FaceOverlayMode {
     OFF,
     LANDMARKS,
     GLASSES,
+    WRIST_TRAILS,
 }
 
 data class EffectConfig(

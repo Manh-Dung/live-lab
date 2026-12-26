@@ -30,4 +30,5 @@
     <string name="overlay_off">Tắt AR</string>
     <string name="overlay_landmarks">Điểm mốc</string>
     <string name="overlay_glasses">Kính ảo</string>
+    <string name="overlay_trails">Vệt tay</string>
 </resources>
