@@ -3,9 +3,11 @@ package com.livelab.app.application
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 fun interface EffectControl {
     fun applyEffect(config: EffectConfig)
@@ -22,6 +24,13 @@ interface SessionAccess {
 interface LiveSession {
     val events: Flow<SessionEvent>
     val frameInfo: Flow<FrameDebugInfo?>
+    val interactions: Flow<RoomInteraction>
+        get() = emptyFlow()
+
+    suspend fun sendInteraction(
+        sessionId: Long,
+        interaction: RoomInteraction,
+    ): Result<Unit> = Result.success(Unit)
 
     suspend fun startPreview(
         sessionId: Long,

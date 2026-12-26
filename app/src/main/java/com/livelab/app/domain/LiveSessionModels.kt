@@ -72,6 +72,7 @@ data class SessionState(
     val hasPermissions: Boolean = false,
     val effectConfig: EffectConfig = EffectConfig(),
     val frameInfo: FrameDebugInfo? = null,
+    val interactionState: InteractionState = InteractionState(),
     val statusDetail: String? = null,
     val error: SessionError? = null,
 ) {

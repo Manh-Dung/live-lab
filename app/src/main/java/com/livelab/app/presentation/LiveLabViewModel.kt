@@ -82,6 +82,18 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         coordinator.setMusicGain(gain)
     }
 
+    fun sendChat(text: String) {
+        viewModelScope.launch {
+            coordinator.sendChat(text)
+        }
+    }
+
+    fun sendHeart() {
+        viewModelScope.launch {
+            coordinator.sendHeart()
+        }
+    }
+
     fun onAppBackgrounded() {
         viewModelScope.launch {
             coordinator.onAppBackgrounded()

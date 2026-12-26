@@ -214,6 +214,13 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Trước khi mời người ngoài**, tắt cơ chế cấp token phát triển. Ưu tiên dịch vụ xác thực có sẵn và chỉ bổ sung hàm cấp token phía máy chủ khi cần. Kiểm tra người xem không thể tự cấp quyền phát dù sửa ứng dụng. Đây là điều kiện mở phòng cho người ngoài, không chặn việc đo hiệu năng nội bộ ở chặng 9.
 
+**Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse` + LiveKit Meet trên Mac)**
+- API data channel LiveKit `2.32.0`: `localParticipant.publishData(data, reliability, topic = "livelab-interaction")` (`RELIABLE` cho chat, `LOSSY` cho tim) và `RoomEvent.DataReceived`.
+- Kiến trúc: `InteractionPolicy` thuần trong `domain/InteractionModels.kt` (chống trùng FIFO `256` ID, rate limit tim `250 ms` / chat `500 ms`, tối đa `6` tin / TTL `30 s`). Giao diện `Tin nhắn thử` / `Gửi` / `Tim (n)` nằm ở lớp UI thuần, không ghép vào video phát đi.
+- Kiểm thử: `InteractionModelsTest` đạt (chống đếm đôi ID trùng, rate limit, TTL/giới hạn số tin); `lintDebug` và `assembleDebug` đạt.
+- Thực đo trên Redmi Note 9 Pro (đang phát, tắt mic 2 đầu): bấm `Tim` 3 lần (2 lần sát nhau `< 250 ms` + 1 lần sau `400 ms`) -> hiển thị đúng `Tim (2)`; gửi `"hello stage8"` -> hiện `host: hello stage8` và xóa ô nhập sạch; đã tắt Development token server sau buổi thử.
+- Giới hạn: `meet.livekit.io` không có UI hiển thị custom topic `"livelab-interaction"` nên chưa xác nhận gói nhận trực tiếp phía trình duyệt Mac; chưa kiểm tra khách mời/PK chia đôi màn hình và chưa dựng endpoint cấp token phía máy chủ (bắt buộc trước khi mời người ngoài).
+
 ## Chặng 9. Duy trì hiệu năng khi máy nóng và mạng yếu
 
 - Chạy liên tục 30 phút, sau đó 60 và 120 phút nếu máy ổn định và còn hạn mức. So sánh 5 phút đầu với 5 phút cuối. Đo trạng thái nhiệt, pin, bộ nhớ, FPS và độ trễ.

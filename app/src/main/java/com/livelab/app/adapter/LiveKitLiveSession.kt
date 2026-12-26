@@ -6,8 +6,11 @@ import com.livelab.app.application.LiveSession
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.InteractionKind
+import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
+import org.json.JSONObject
 import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
@@ -15,6 +18,7 @@ import io.livekit.android.room.Room
 import io.livekit.android.room.participant.AudioTrackPublishOptions
 import io.livekit.android.room.participant.VideoTrackPublishOptions
 import io.livekit.android.room.track.CameraPosition
+import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
@@ -36,6 +40,9 @@ class LiveKitLiveSession(
 
     private val _events = MutableSharedFlow<SessionEvent>(extraBufferCapacity = 16)
     override val events: Flow<SessionEvent> = _events.asSharedFlow()
+
+    private val _interactions = MutableSharedFlow<RoomInteraction>(extraBufferCapacity = 32)
+    override val interactions: Flow<RoomInteraction> = _interactions.asSharedFlow()
 
     private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
     override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo.asStateFlow()
@@ -183,6 +190,34 @@ class LiveKitLiveSession(
         audioTrack?.enabled = !muted
     }
 
+    override suspend fun sendInteraction(
+        sessionId: Long,
+        interaction: RoomInteraction,
+    ): Result<Unit> {
+        if (activeSessionId != sessionId) {
+            return Result.failure(IllegalStateException("Stale session"))
+        }
+        val currentRoom = room ?: return Result.failure(IllegalStateException("No active room"))
+        val payload = JSONObject()
+            .put("id", interaction.id)
+            .put("kind", interaction.kind.name)
+            .put("sender", interaction.sender)
+            .put("text", interaction.text)
+            .put("ts", interaction.timestampMs)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val reliability = if (interaction.kind == InteractionKind.CHAT) {
+            DataPublishReliability.RELIABLE
+        } else {
+            DataPublishReliability.LOSSY
+        }
+        return currentRoom.localParticipant.publishData(
+            data = payload,
+            reliability = reliability,
+            topic = INTERACTION_TOPIC,
+        )
+    }
+
     override suspend fun stop() {
         activeSessionId = 0L
         faceAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
@@ -256,6 +291,12 @@ class LiveKitLiveSession(
                         )
                     }
 
+                    is RoomEvent.DataReceived -> {
+                        if (event.topic == INTERACTION_TOPIC) {
+                            parseInteraction(event.data)?.let { _interactions.tryEmit(it) }
+                        }
+                    }
+
                     else -> Unit
                 }
             }
@@ -266,6 +307,26 @@ class LiveKitLiveSession(
     private fun CameraFacing.toCameraPosition(): CameraPosition = when (this) {
         CameraFacing.FRONT -> CameraPosition.FRONT
         CameraFacing.BACK -> CameraPosition.BACK
+    }
+
+    private fun parseInteraction(bytes: ByteArray): RoomInteraction? = try {
+        val json = JSONObject(String(bytes, Charsets.UTF_8))
+        val id = json.optString("id")
+        if (id.isBlank()) return null
+        val kind = when (json.optString("kind")) {
+            InteractionKind.HEART.name -> InteractionKind.HEART
+            InteractionKind.CHAT.name -> InteractionKind.CHAT
+            else -> return null
+        }
+        RoomInteraction(
+            id = id,
+            kind = kind,
+            sender = json.optString("sender", "viewer"),
+            text = json.optString("text", ""),
+            timestampMs = json.optLong("ts", System.currentTimeMillis()),
+        )
+    } catch (_: Throwable) {
+        null
     }
 
     private inline fun runQuietly(block: () -> Unit) {
@@ -279,6 +340,7 @@ class LiveKitLiveSession(
     companion object {
         const val CAMERA_TRACK_NAME = "livelab-camera"
         const val MIC_TRACK_NAME = "livelab-mic"
+        const val INTERACTION_TOPIC = "livelab-interaction"
         const val CAPTURE_WIDTH = 1280
         const val CAPTURE_HEIGHT = 720
         const val CAPTURE_FPS = 30

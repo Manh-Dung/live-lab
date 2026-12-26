@@ -64,8 +64,11 @@ fun LiveLabScreen(
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
     onMusicGainChange: (Float) -> Unit,
+    onSendChat: (String) -> Unit,
+    onSendHeart: () -> Unit,
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
+    var chatDraft by remember { mutableStateOf("") }
     val tokenState = rememberTextFieldState()
 
     Surface(
@@ -300,6 +303,42 @@ fun LiveLabScreen(
                                 onValueChange = onMusicGainChange,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+
+                    state.interactionState.messages.forEach { msg ->
+                        Text(
+                            text = "${msg.sender}: ${msg.text}",
+                            color = Color(0xFFE5EAF0),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = chatDraft,
+                            onValueChange = { chatDraft = it },
+                            placeholder = { Text(stringResource(R.string.label_chat_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                if (chatDraft.isNotBlank()) {
+                                    onSendChat(chatDraft)
+                                    chatDraft = ""
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.action_send_chat))
+                        }
+                        OutlinedButton(onClick = onSendHeart) {
+                            Text(stringResource(R.string.action_send_heart, state.interactionState.heartCount))
                         }
                     }
                 }

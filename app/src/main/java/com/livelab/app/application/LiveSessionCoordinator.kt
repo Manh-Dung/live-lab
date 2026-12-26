@@ -2,10 +2,15 @@ package com.livelab.app.application
 
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.InteractionKind
+import com.livelab.app.domain.InteractionPolicy
+import com.livelab.app.domain.InteractionState
+import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
 import com.livelab.app.domain.SessionState
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +26,7 @@ class LiveSessionCoordinator(
     scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
+    private val interactionPolicy = InteractionPolicy()
     private val _state = MutableStateFlow(
         SessionState(hasPermissions = access.hasMediaPermissions()),
     )
@@ -38,6 +44,11 @@ class LiveSessionCoordinator(
         scope.launch {
             liveSession.frameInfo.collect { info ->
                 _state.value = _state.value.copy(frameInfo = info)
+            }
+        }
+        scope.launch {
+            liveSession.interactions.collect { incoming ->
+                applyInteraction(incoming)
             }
         }
     }
@@ -272,6 +283,57 @@ class LiveSessionCoordinator(
         effectControl.applyEffect(config)
     }
 
+    suspend fun sendChat(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        val sessionId: Long
+        val interaction: RoomInteraction
+        mutex.withLock {
+            if (!interactionPolicy.canSend(InteractionKind.CHAT, nowMs)) return
+            sessionId = activeSessionId
+            interaction = RoomInteraction(
+                id = UUID.randomUUID().toString(),
+                kind = InteractionKind.CHAT,
+                sender = LOCAL_SENDER,
+                text = text.take(InteractionPolicy.MAX_CHAT_LENGTH),
+                timestampMs = nowMs,
+            )
+            val next = interactionPolicy.applyIncoming(_state.value.interactionState, interaction, nowMs)
+            _state.value = _state.value.copy(interactionState = next)
+        }
+        if (sessionId != 0L && _state.value.isInRoom) {
+            liveSession.sendInteraction(sessionId, interaction)
+        }
+    }
+
+    suspend fun sendHeart() {
+        val nowMs = System.currentTimeMillis()
+        val sessionId: Long
+        val interaction: RoomInteraction
+        mutex.withLock {
+            if (!interactionPolicy.canSend(InteractionKind.HEART, nowMs)) return
+            sessionId = activeSessionId
+            interaction = RoomInteraction(
+                id = UUID.randomUUID().toString(),
+                kind = InteractionKind.HEART,
+                sender = LOCAL_SENDER,
+                timestampMs = nowMs,
+            )
+            val next = interactionPolicy.applyIncoming(_state.value.interactionState, interaction, nowMs)
+            _state.value = _state.value.copy(interactionState = next)
+        }
+        if (sessionId != 0L && _state.value.isInRoom) {
+            liveSession.sendInteraction(sessionId, interaction)
+        }
+    }
+
+    private suspend fun applyInteraction(event: RoomInteraction) = mutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        val next = interactionPolicy.applyIncoming(_state.value.interactionState, event, nowMs)
+        _state.value = _state.value.copy(interactionState = next)
+    }
+
     suspend fun stop(
         statusDetail: String? = null,
         error: SessionError? = null,
@@ -329,12 +391,18 @@ class LiveSessionCoordinator(
         }
 
         activeSessionId = 0L
+        interactionPolicy.reset()
         _state.value = current.copy(phase = SessionPhase.STOPPING)
         liveSession.stop()
         _state.value = _state.value.copy(
             phase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED,
+            interactionState = InteractionState(),
             statusDetail = statusDetail,
             error = error,
         )
+    }
+
+    companion object {
+        private const val LOCAL_SENDER = "host"
     }
 }

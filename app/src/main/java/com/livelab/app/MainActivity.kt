@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
                     onFaceOverlayModeChange = viewModel::setFaceOverlayMode,
                     onMicGainChange = viewModel::setMicGain,
                     onMusicGainChange = viewModel::setMusicGain,
+                    onSendChat = viewModel::sendChat,
+                    onSendHeart = viewModel::sendHeart,
                 )
             }
         }
