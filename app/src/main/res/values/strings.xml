@@ -17,6 +17,7 @@
     <string name="action_mute_mic">Tắt micro</string>
     <string name="action_unmute_mic">Bật micro</string>
     <string name="action_grant_permissions">Cấp quyền</string>
+    <string name="action_open_settings">Mở Cài đặt</string>
     <string name="label_server_url">LiveKit Server URL</string>
     <string name="label_access_token">Token phòng (chỉ lưu trong RAM)</string>
     <string name="label_camera_front">Camera trước (xem trước soi gương)</string>
