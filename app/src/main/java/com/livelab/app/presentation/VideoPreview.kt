@@ -21,31 +21,19 @@ fun VideoPreview(
 ) {
     var rendererRef by remember { mutableStateOf<TextureViewRenderer?>(null) }
 
-    DisposableEffect(room, rendererRef) {
+    DisposableEffect(room, videoTrack, rendererRef) {
         val renderer = rendererRef
         if (room != null && renderer != null) {
             room.initVideoRenderer(renderer)
+            videoTrack?.addRenderer(renderer)
         }
         onDispose {
-            renderer?.let { view ->
-                videoTrack?.removeRenderer(view)
+            if (renderer != null && room != null) {
                 try {
-                    view.release()
-                } catch (_: Throwable) {
-                    // Best-effort renderer release during disposal.
+                    videoTrack?.removeRenderer(renderer)
+                } finally {
+                    renderer.release()
                 }
-            }
-        }
-    }
-
-    DisposableEffect(videoTrack, rendererRef) {
-        val renderer = rendererRef
-        if (videoTrack != null && renderer != null) {
-            videoTrack.addRenderer(renderer)
-        }
-        onDispose {
-            if (videoTrack != null && renderer != null) {
-                videoTrack.removeRenderer(renderer)
             }
         }
     }

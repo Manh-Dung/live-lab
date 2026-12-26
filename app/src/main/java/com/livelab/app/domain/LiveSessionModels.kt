@@ -2,6 +2,7 @@ package com.livelab.app.domain
 
 enum class SessionPhase {
     IDLE,
+    PREPARING,
     PREVIEW,
     CONNECTING,
     LIVE,
@@ -77,7 +78,8 @@ data class SessionState(
     val error: SessionError? = null,
 ) {
     val isPreviewActive: Boolean
-        get() = phase == SessionPhase.PREVIEW ||
+        get() = phase == SessionPhase.PREPARING ||
+            phase == SessionPhase.PREVIEW ||
             phase == SessionPhase.CONNECTING ||
             phase == SessionPhase.LIVE ||
             phase == SessionPhase.RECONNECTING

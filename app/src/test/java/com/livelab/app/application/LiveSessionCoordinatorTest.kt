@@ -1,5 +1,6 @@
 package com.livelab.app.application
 
+import com.livelab.app.adapter.publishRequiredTracks
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
@@ -8,6 +9,9 @@ import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -139,6 +143,163 @@ class LiveSessionCoordinatorTest {
         assertEquals(0f, applied.grayscaleIntensity)
     }
 
+    @Test
+    fun stopDuringConnect_cancelsWorkAndIgnoresDuplicateStart() = runTest {
+        val live = FakeLiveSession()
+        val gate = CompletableDeferred<Unit>()
+        live.onConnect = { gate.await() }
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        val first = launch { coordinator.joinRoom("wss://test", "one") }
+        runCurrent()
+        launch { coordinator.joinRoom("wss://test", "duplicate") }
+        launch { coordinator.stop() }
+        runCurrent()
+        val stoppedBeforeNetwork = first.isCompleted && coordinator.state.value.phase == SessionPhase.STOPPED
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(stoppedBeforeNetwork)
+        assertEquals(1, live.connectCalls)
+        assertEquals(1, live.stopCalls)
+    }
+
+    @Test
+    fun cancelledCaller_releasesPreviewAndDoesNotReportFailure() = runTest {
+        val live = FakeLiveSession()
+        live.onConnect = { awaitCancellation() }
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        coordinator.startPreview()
+        val join = launch { coordinator.joinRoom("wss://test", "one") }
+        runCurrent()
+        join.cancel()
+        join.join()
+        assertEquals(SessionPhase.STOPPED, coordinator.state.value.phase)
+        assertEquals(1, live.stopCalls)
+    }
+
+    @Test
+    fun lateSuccessAfterBackground_cannotStopNewSession() = runTest {
+        val live = FakeLiveSession()
+        val gate = CompletableDeferred<Unit>()
+        live.onConnect = { withContext(NonCancellable) { gate.await() } }
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        launch { coordinator.joinRoom("wss://test", "one") }
+        runCurrent()
+        launch { coordinator.onAppBackgrounded() }
+        runCurrent()
+        val stopped = coordinator.state.value.phase == SessionPhase.STOPPED
+        live.onConnect = {}
+        launch { coordinator.joinRoom("wss://test", "two") }
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(stopped)
+        assertEquals(2L, coordinator.state.value.sessionId)
+        assertEquals(SessionPhase.LIVE, coordinator.state.value.phase)
+        assertEquals(1, live.stopCalls)
+    }
+
+    @Test
+    fun unexpectedConnectException_rollsBackOnce() = runTest {
+        val live = FakeLiveSession()
+        live.onConnect = { error("connect") }
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        coordinator.joinRoom("wss://test", "one")
+        assertEquals(SessionError.CONNECT_FAILED, coordinator.state.value.error)
+        assertEquals(1, live.stopCalls)
+    }
+
+    @Test
+    fun publishFailure_rollsBackEvenAfterVideoSucceeded() = runTest {
+        for (failure in listOf("video", "audio", "exception")) {
+            val live = FakeLiveSession()
+            var audioOpened = false
+            live.onConnect = {
+                publishRequiredTracks(
+                    video = { failure != "video" },
+                    audio = {
+                        audioOpened = true
+                        if (failure == "exception") error("audio")
+                        false
+                    },
+                )
+            }
+            val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+            coordinator.startPreview()
+            coordinator.joinRoom("wss://test", "one")
+            assertEquals(failure != "video", audioOpened)
+            assertEquals(SessionPhase.ERROR, coordinator.state.value.phase)
+            assertEquals(SessionError.PUBLISH_FAILED, coordinator.state.value.error)
+            coordinator.stop()
+            assertEquals(1, live.stopCalls)
+        }
+    }
+
+    @Test
+    fun stopDuringEitherPublication_doesNotContinueAfterLateReturn() = runTest {
+        for (pauseVideo in listOf(true, false)) {
+            val gate = CompletableDeferred<Unit>()
+            var audioOpened = false
+            val live = FakeLiveSession()
+            live.onConnect = {
+                publishRequiredTracks(
+                    video = {
+                        if (pauseVideo) withContext(NonCancellable) { gate.await() }
+                        true
+                    },
+                    audio = {
+                        audioOpened = true
+                        withContext(NonCancellable) { gate.await() }
+                        true
+                    },
+                )
+            }
+            val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+            val join = launch { coordinator.joinRoom("wss://test", "one") }
+            runCurrent()
+            coordinator.stop()
+            gate.complete(Unit)
+            join.join()
+            assertEquals(!pauseVideo, audioOpened)
+            assertEquals(1, live.stopCalls)
+            assertEquals(SessionPhase.STOPPED, coordinator.state.value.phase)
+        }
+    }
+
+    @Test
+    fun oldDisconnectAfterRestart_doesNotCloseCurrentRoom() = runTest {
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        runCurrent()
+        repeat(5) {
+            coordinator.startPreview()
+            coordinator.switchCamera()
+            coordinator.joinRoom("wss://test", "one")
+            live.disconnect(coordinator.state.value.sessionId - 1)
+            runCurrent()
+            assertEquals(SessionPhase.LIVE, coordinator.state.value.phase)
+            coordinator.stop()
+            coordinator.stop()
+        }
+        assertEquals(5, live.stopCalls)
+        assertEquals(5, live.connectCalls)
+    }
+
+    @Test
+    fun unavailableCamera_releasesRoomAndAllowsRetry() = runTest {
+        val live = FakeLiveSession()
+        live.previewResult = Result.failure(NotImplementedError())
+        val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
+        coordinator.startPreview()
+        assertEquals(SessionError.PUBLISH_FAILED, coordinator.state.value.error)
+        assertEquals(1, live.stopCalls)
+        live.previewResult = Result.success(Unit)
+        coordinator.startPreview()
+        assertEquals(SessionPhase.PREVIEW, coordinator.state.value.phase)
+        assertEquals(2L, coordinator.state.value.sessionId)
+        coordinator.stop()
+        assertEquals(2, live.stopCalls)
+    }
+
     private class FakeSessionAccess(
         var granted: Boolean,
         private val pendingCredentials: CompletableDeferred<Result<SessionCredentials>>? = null,
@@ -160,10 +321,16 @@ class LiveSessionCoordinatorTest {
         private val _events = MutableSharedFlow<SessionEvent>(extraBufferCapacity = 8)
         override val events: Flow<SessionEvent> = _events
 
+        suspend fun disconnect(id: Long) {
+            _events.emit(SessionEvent.Disconnected(id))
+        }
+
         private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
         override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo
 
+        var previewResult = Result.success(Unit)
         var startPreviewCalls = 0
+        var onConnect: suspend () -> Unit = {}
         var connectCalls = 0
         var stopCalls = 0
 
@@ -173,7 +340,7 @@ class LiveSessionCoordinatorTest {
             facing: CameraFacing,
         ): Result<Unit> {
             startPreviewCalls += 1
-            return Result.success(Unit)
+            return previewResult
         }
 
         override suspend fun connectAndPublish(
@@ -184,6 +351,7 @@ class LiveSessionCoordinatorTest {
             micMuted: Boolean,
         ): Result<Unit> {
             connectCalls += 1
+            onConnect()
             return connectResult
         }
 

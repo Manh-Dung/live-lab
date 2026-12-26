@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Live Lab</string>
     <string name="phase_idle">Nghỉ</string>
+    <string name="phase_preparing">Đang mở camera</string>
     <string name="phase_preview">Xem trước</string>
     <string name="phase_connecting">Đang kết nối</string>
     <string name="phase_live">Đang phát</string>

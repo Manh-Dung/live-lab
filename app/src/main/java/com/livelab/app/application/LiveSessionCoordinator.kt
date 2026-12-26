@@ -11,7 +11,14 @@ import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
 import com.livelab.app.domain.SessionState
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,163 +60,87 @@ class LiveSessionCoordinator(
         }
     }
 
-    suspend fun refreshPermissions() = mutex.withLock {
-        val granted = access.hasMediaPermissions()
-        val current = _state.value
-        _state.value = current.copy(hasPermissions = granted)
-        if (!granted && current.isPreviewActive) {
-            stopLocked(
-                statusDetail = "permission_revoked",
-                error = SessionError.PERMISSION_DENIED,
-            )
+    private var starting: Job? = null
+
+    suspend fun refreshPermissions() {
+        val revokedId = mutex.withLock {
+            val granted = access.hasMediaPermissions()
+            _state.value = _state.value.copy(hasPermissions = granted)
+            activeSessionId.takeIf { !granted && it != 0L }
+        }
+        if (revokedId != null) {
+            endSession("permission_revoked", SessionError.PERMISSION_DENIED, revokedId)
         }
     }
 
-    suspend fun startPreview() = mutex.withLock {
-        val hasPermissions = access.hasMediaPermissions()
-        if (!hasPermissions) {
-            _state.value = _state.value.copy(
-                hasPermissions = false,
-                phase = SessionPhase.ERROR,
-                error = SessionError.PERMISSION_DENIED,
-            )
-            return@withLock
-        }
+    suspend fun startPreview() = start(null, "")
 
-        val current = _state.value
-        if (current.isPreviewActive) {
-            return@withLock
-        }
+    suspend fun joinRoom(serverUrl: String, rawToken: String) = start(serverUrl, rawToken)
 
-        val newSessionId = current.sessionId + 1L
-        val newGeneration = current.sourceGeneration + 1L
-        activeSessionId = newSessionId
-
-        val result = liveSession.startPreview(
-            sessionId = newSessionId,
-            sourceGeneration = newGeneration,
-            facing = current.cameraFacing,
-        )
-
-        if (activeSessionId != newSessionId) {
-            liveSession.stop()
-            return@withLock
-        }
-
-        if (result.isSuccess) {
-            _state.value = current.copy(
-                sessionId = newSessionId,
-                sourceGeneration = newGeneration,
-                phase = SessionPhase.PREVIEW,
-                hasPermissions = true,
-                statusDetail = null,
-                error = null,
-            )
-        } else {
-            activeSessionId = 0L
-            liveSession.stop()
-            _state.value = current.copy(
-                sessionId = newSessionId,
-                sourceGeneration = newGeneration,
-                phase = SessionPhase.ERROR,
-                hasPermissions = true,
-                statusDetail = null,
-                error = SessionError.PUBLISH_FAILED,
-            )
-        }
-    }
-
-    suspend fun joinRoom(
-        serverUrl: String,
-        rawToken: String,
-    ) {
-        val pendingSessionId: Long
-        val pendingGeneration: Long
-        val facing: com.livelab.app.domain.CameraFacing
-        val micMuted: Boolean
-
-        mutex.withLock {
-            val hasPermissions = access.hasMediaPermissions()
-            if (!hasPermissions) {
-                _state.value = _state.value.copy(
-                    hasPermissions = false,
-                    phase = SessionPhase.ERROR,
-                    error = SessionError.PERMISSION_DENIED,
-                )
-                return
-            }
-
+    private suspend fun start(serverUrl: String?, rawToken: String) = coroutineScope {
+        // A child scope lets stop cancel this attempt without cancelling its caller's scope.
+        val attempt = coroutineContext.job
+        val previewOnly = serverUrl == null
+        val pending = mutex.withLock {
             val current = _state.value
-            if (current.isInRoom) {
-                return
-            }
+            if (starting != null || current.isInRoom || current.phase == SessionPhase.STOPPING ||
+                (previewOnly && current.isPreviewActive)
+            ) return@coroutineScope
 
-            pendingSessionId = if (current.phase == SessionPhase.PREVIEW) {
-                current.sessionId
-            } else {
-                current.sessionId + 1L
-            }
-            pendingGeneration = if (current.phase == SessionPhase.PREVIEW) {
-                current.sourceGeneration
-            } else {
-                current.sourceGeneration + 1L
-            }
-            activeSessionId = pendingSessionId
-            facing = current.cameraFacing
-            micMuted = current.isMicMuted
-
-            _state.value = current.copy(
-                sessionId = pendingSessionId,
-                sourceGeneration = pendingGeneration,
-                phase = SessionPhase.CONNECTING,
-                hasPermissions = true,
+            val reusePreview = current.phase == SessionPhase.PREVIEW
+            val next = current.copy(
+                sessionId = if (reusePreview) current.sessionId else current.sessionId + 1,
+                sourceGeneration = if (reusePreview) current.sourceGeneration else current.sourceGeneration + 1,
+                phase = if (previewOnly) SessionPhase.PREPARING else SessionPhase.CONNECTING,
+                hasPermissions = access.hasMediaPermissions(),
                 statusDetail = null,
                 error = null,
             )
+            starting = attempt
+            activeSessionId = next.sessionId
+            _state.value = next
+            next
         }
 
-        val credentialsResult = access.acquireCredentials(serverUrl, rawToken)
-
-        mutex.withLock {
-            // Drop stale result if user stopped or started a newer session while fetching token.
-            if (activeSessionId != pendingSessionId || _state.value.phase != SessionPhase.CONNECTING) {
-                return
+        var failure = SessionError.PERMISSION_DENIED
+        try {
+            if (!pending.hasPermissions) {
+                endSession(null, failure, pending.sessionId, attempt)
+                return@coroutineScope
             }
-
-            val credentials = credentialsResult.getOrElse {
-                stopLocked(statusDetail = null, error = SessionError.INVALID_CONFIG)
-                return
-            }
-
-            val connectResult = liveSession.connectAndPublish(
-                sessionId = pendingSessionId,
-                sourceGeneration = pendingGeneration,
-                credentials = credentials,
-                facing = facing,
-                micMuted = micMuted,
-            )
-
-            if (activeSessionId != pendingSessionId) {
-                liveSession.stop()
-                return
-            }
-
-            if (connectResult.isSuccess) {
-                _state.value = _state.value.copy(
-                    phase = SessionPhase.LIVE,
-                    statusDetail = null,
-                    error = null,
-                )
+            if (serverUrl == null) {
+                failure = SessionError.PUBLISH_FAILED
+                liveSession.startPreview(pending.sessionId, pending.sourceGeneration, pending.cameraFacing)
+                    .requirePreview()
             } else {
-                stopLocked(
-                    statusDetail = null,
-                    error = SessionError.CONNECT_FAILED,
+                failure = SessionError.INVALID_CONFIG
+                val credentials = access.acquireCredentials(serverUrl, rawToken).getOrThrow()
+                ensureActive()
+                failure = SessionError.CONNECT_FAILED
+                liveSession.connectAndPublish(
+                    pending.sessionId, pending.sourceGeneration, credentials,
+                    pending.cameraFacing, pending.isMicMuted,
+                ).getOrThrow()
+            }
+            mutex.withLock {
+                ensureActive()
+                if (starting !== attempt) return@withLock
+                starting = null
+                _state.value = _state.value.copy(
+                    phase = if (previewOnly) SessionPhase.PREVIEW else SessionPhase.LIVE,
                 )
             }
+        } catch (cancelled: CancellationException) {
+            endSession(null, null, pending.sessionId, attempt)
+            throw cancelled
+        } catch (error: Exception) {
+            val reason = if (error is PublishFailure) SessionError.PUBLISH_FAILED else failure
+            endSession(null, reason, pending.sessionId, attempt)
         }
     }
 
     suspend fun switchCamera() = mutex.withLock {
+        if (starting != null || _state.value.phase == SessionPhase.STOPPING) return@withLock
         val current = _state.value
         val targetFacing = current.cameraFacing.toggled()
         if (!current.isPreviewActive) {
@@ -242,6 +173,7 @@ class LiveSessionCoordinator(
     }
 
     suspend fun toggleMicMute() = mutex.withLock {
+        if (starting != null || _state.value.phase == SessionPhase.STOPPING) return@withLock
         val current = _state.value
         val nextMuted = !current.isMicMuted
         if (current.isInRoom) {
@@ -334,72 +266,59 @@ class LiveSessionCoordinator(
         _state.value = _state.value.copy(interactionState = next)
     }
 
-    suspend fun stop(
-        statusDetail: String? = null,
-        error: SessionError? = null,
-    ) = mutex.withLock {
-        stopLocked(statusDetail = statusDetail, error = error)
-    }
+    suspend fun stop(statusDetail: String? = null, error: SessionError? = null) =
+        endSession(statusDetail, error)
 
-    suspend fun onAppBackgrounded() = mutex.withLock {
-        if (_state.value.isPreviewActive) {
-            stopLocked(statusDetail = "backgrounded", error = null)
-        }
-    }
+    suspend fun onAppBackgrounded() = endSession("backgrounded", null)
 
-    private suspend fun handleExternalEvent(event: SessionEvent) = mutex.withLock {
-        val current = _state.value
-        if (event.sessionId != activeSessionId || activeSessionId == 0L) {
-            return@withLock
-        }
-
-        when (event) {
-            is SessionEvent.Reconnecting -> {
-                if (current.phase == SessionPhase.LIVE) {
-                    _state.value = current.copy(phase = SessionPhase.RECONNECTING)
-                }
-            }
-
-            is SessionEvent.Reconnected -> {
-                if (current.phase == SessionPhase.RECONNECTING) {
-                    _state.value = current.copy(
-                        phase = SessionPhase.LIVE,
-                        error = null,
-                    )
-                }
-            }
-
-            is SessionEvent.Disconnected -> {
-                stopLocked(statusDetail = event.reason, error = null)
-            }
-        }
-    }
-
-    private suspend fun stopLocked(
-        statusDetail: String?,
-        error: SessionError?,
-    ) {
-        val current = _state.value
-        if (current.phase == SessionPhase.IDLE ||
-            current.phase == SessionPhase.STOPPED ||
-            current.phase == SessionPhase.STOPPING
-        ) {
-            if (error != null && current.error != error) {
-                _state.value = current.copy(phase = SessionPhase.ERROR, error = error)
-            }
+    private suspend fun handleExternalEvent(event: SessionEvent) {
+        if (event is SessionEvent.Disconnected) {
+            endSession(event.reason, null, event.sessionId)
             return
         }
+        mutex.withLock {
+            if (activeSessionId == 0L || event.sessionId != activeSessionId) return
+            val current = _state.value
+            if (event is SessionEvent.Reconnecting && current.phase == SessionPhase.LIVE) {
+                _state.value = current.copy(phase = SessionPhase.RECONNECTING)
+            } else if (event is SessionEvent.Reconnected && current.phase == SessionPhase.RECONNECTING) {
+                _state.value = current.copy(phase = SessionPhase.LIVE, error = null)
+            }
+        }
+    }
 
-        activeSessionId = 0L
-        interactionPolicy.reset()
-        _state.value = current.copy(phase = SessionPhase.STOPPING)
-        liveSession.stop()
-        _state.value = _state.value.copy(
-            phase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED,
-            interactionState = InteractionState(),
-            statusDetail = statusDetail,
-            error = error,
-        )
+    private suspend fun endSession(
+        detail: String?,
+        error: SessionError?,
+        expectedId: Long? = null,
+        owner: Job? = null,
+    ) = withContext(NonCancellable) {
+        val pending = mutex.withLock {
+            if (activeSessionId == 0L || (expectedId != null && expectedId != activeSessionId) ||
+                (owner != null && starting !== owner)
+            ) return@withContext
+            activeSessionId = 0L
+            val pending = starting
+            starting = null
+            interactionPolicy.reset()
+            _state.value = _state.value.copy(phase = SessionPhase.STOPPING)
+            pending
+        }
+        // STOPPING prevents reuse while the adapter detaches the old resources.
+        if (pending !== owner) pending?.cancel()
+        try {
+            liveSession.stop()
+        } finally {
+            mutex.withLock {
+                _state.value = _state.value.copy(
+                    phase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED,
+                    interactionState = InteractionState(),
+                    frameInfo = null,
+                    statusDetail = detail,
+                    error = error,
+                )
+            }
+        }
     }
 
     companion object {

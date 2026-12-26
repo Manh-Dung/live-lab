@@ -70,6 +70,8 @@ fun LiveLabScreen(
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
     var chatDraft by remember { mutableStateOf("") }
     val tokenState = rememberTextFieldState()
+    val busy = state.phase == SessionPhase.PREPARING || state.phase == SessionPhase.CONNECTING ||
+        state.phase == SessionPhase.STOPPING
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -152,6 +154,7 @@ fun LiveLabScreen(
                         if (!state.isPreviewActive) {
                             OutlinedButton(
                                 onClick = onStartPreview,
+                                enabled = !busy,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(stringResource(R.string.action_preview))
@@ -168,7 +171,7 @@ fun LiveLabScreen(
                         if (!state.isInRoom) {
                             Button(
                                 onClick = { onJoinRoom(serverUrl, tokenState.text.toString()) },
-                                enabled = serverUrl.isNotBlank() && tokenState.text.isNotBlank(),
+                                enabled = !busy && serverUrl.isNotBlank() && tokenState.text.isNotBlank(),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(stringResource(R.string.action_join_room))
@@ -192,12 +195,14 @@ fun LiveLabScreen(
                     ) {
                         OutlinedButton(
                             onClick = onSwitchCamera,
+                            enabled = !busy,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(stringResource(R.string.action_switch_camera))
                         }
                         OutlinedButton(
                             onClick = onToggleMicMute,
+                            enabled = !busy,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
@@ -354,6 +359,7 @@ private fun StatusBanner(state: SessionState) {
         when (state.phase) {
             SessionPhase.IDLE -> R.string.phase_idle
             SessionPhase.PREVIEW -> R.string.phase_preview
+            SessionPhase.PREPARING -> R.string.phase_preparing
             SessionPhase.CONNECTING -> R.string.phase_connecting
             SessionPhase.LIVE -> R.string.phase_live
             SessionPhase.RECONNECTING -> R.string.phase_reconnecting

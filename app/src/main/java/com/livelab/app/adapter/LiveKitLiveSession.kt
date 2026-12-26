@@ -3,6 +3,8 @@ package com.livelab.app.adapter
 import android.content.Context
 import com.livelab.app.application.EffectControl
 import com.livelab.app.application.LiveSession
+import com.livelab.app.application.PublishFailure
+import com.livelab.app.application.requirePreview
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
@@ -23,7 +25,10 @@ import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.VideoCaptureParameter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -104,8 +109,8 @@ class LiveKitLiveSession(
             ),
             videoProcessor = videoProcessor,
         )
-        track.startCapture()
         videoTrack = track
+        track.startCapture()
         _previewTrack.value = track
     }
 
@@ -116,60 +121,43 @@ class LiveKitLiveSession(
         facing: CameraFacing,
         micMuted: Boolean,
     ): Result<Unit> {
-        val currentRoom = try {
-            ensureRoom(sessionId)
-        } catch (t: Throwable) {
-            return Result.failure(t)
-        }
-        faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
-        poseAnalyzer.updateSessionContext(sessionId, sourceGeneration)
-
         return try {
-            if (videoTrack == null) {
-                val track = currentRoom.localParticipant.createVideoTrack(
-                    name = CAMERA_TRACK_NAME,
-                    options = LocalVideoTrackOptions(
-                        position = facing.toCameraPosition(),
-                        captureParams = VideoCaptureParameter(
-                            width = CAPTURE_WIDTH,
-                            height = CAPTURE_HEIGHT,
-                            maxFps = CAPTURE_FPS,
-                            adaptOutputToDimensions = false,
-                        ),
-                    ),
-                    videoProcessor = videoProcessor,
-                )
-                track.startCapture()
-                videoTrack = track
-                _previewTrack.value = track
-            }
-
+            currentCoroutineContext().ensureActive()
+            startPreview(sessionId, sourceGeneration, facing).requirePreview()
+            val currentRoom = checkNotNull(room)
+            val existingVideo = checkNotNull(videoTrack)
             currentRoom.connect(
                 url = credentials.serverUrl,
                 token = credentials.token,
             )
 
-            val existingVideo = checkNotNull(videoTrack) { "Video track missing" }
-            currentRoom.localParticipant.publishVideoTrack(
-                existingVideo,
-                options = VideoTrackPublishOptions(simulcast = false),
+            publishRequiredTracks(
+                video = {
+                    check(room === currentRoom && activeSessionId == sessionId)
+                    currentRoom.localParticipant.publishVideoTrack(
+                        existingVideo,
+                        options = VideoTrackPublishOptions(simulcast = false),
+                    )
+                },
+                audio = {
+                    check(room === currentRoom && activeSessionId == sessionId)
+                    val localAudio = currentRoom.localParticipant.createAudioTrack(name = MIC_TRACK_NAME)
+                    audioTrack = localAudio
+                    localAudio.enabled = !micMuted
+                    currentRoom.localParticipant.publishAudioTrack(
+                        localAudio,
+                        options = AudioTrackPublishOptions(
+                            dtx = false,
+                            red = true,
+                        ),
+                    )
+                },
             )
-
-            val localAudio = currentRoom.localParticipant.createAudioTrack(name = MIC_TRACK_NAME)
-            localAudio.enabled = !micMuted
-            audioTrack = localAudio
-            currentRoom.localParticipant.publishAudioTrack(
-                localAudio,
-                options = AudioTrackPublishOptions(
-                    dtx = false,
-                    red = true,
-                ),
-            )
-
             Result.success(Unit)
-        } catch (t: Throwable) {
-            stop()
-            Result.failure(t)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
@@ -223,9 +211,19 @@ class LiveKitLiveSession(
         )
     }
 
-    override suspend fun stop() {
+    override suspend fun stop() = releaseSession()
+
+    // Called on the main thread even if viewModelScope has already been cancelled.
+    fun close() {
+        releaseSession()
+        runQuietly { faceAnalyzer.release() }
+        runQuietly { poseAnalyzer.release() }
+    }
+
+    private fun releaseSession() {
+        if (activeSessionId == 0L && room == null) return
         activeSessionId = 0L
-        thermalMonitor.stop()
+        runQuietly { thermalMonitor.stop() }
         faceAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         poseAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         roomEventsJob?.cancel()
@@ -241,10 +239,12 @@ class LiveKitLiveSession(
         room = null
         _activeRoom.value = null
 
+        runQuietly { localAudio?.enabled = false }
+        runQuietly { localVideo?.stopCapture() }
         if (currentRoom != null) {
             runQuietly {
                 if (localVideo != null) {
-                    currentRoom.localParticipant.unpublishTrack(localVideo)
+                    currentRoom.localParticipant.unpublishTrack(localVideo, false)
                 }
             }
             runQuietly {
@@ -254,45 +254,47 @@ class LiveKitLiveSession(
             }
         }
 
-        runQuietly { localVideo?.stopCapture() }
         runQuietly { videoProcessor.release() }
         runQuietly { localVideo?.dispose() }
         runQuietly { localAudio?.dispose() }
+        // Explicit disconnect permits a retry inside release() if disconnect throws.
         runQuietly { currentRoom?.disconnect() }
         runQuietly { currentRoom?.release() }
         _frameInfo.value = null
     }
 
     private fun ensureRoom(sessionId: Long): Room {
+        room?.let {
+            check(activeSessionId == sessionId)
+            return it
+        }
         activeSessionId = sessionId
-        room?.let { return it }
 
         val created = LiveKit.create(context.applicationContext)
+        room = created
         created.audioProcessingController.capturePostProcessor = audioMixer
         created.audioProcessingController.bypassCapturePostProcessing = false
-        room = created
         _activeRoom.value = created
         thermalMonitor.start()
 
         roomEventsJob?.cancel()
         roomEventsJob = scope.launch {
             created.events.collect { event ->
-                val boundSessionId = activeSessionId
-                if (boundSessionId == 0L) return@collect
+                if (sessionId != activeSessionId || room !== created) return@collect
 
                 when (event) {
                     is RoomEvent.Reconnecting -> {
-                        _events.tryEmit(SessionEvent.Reconnecting(boundSessionId))
+                        _events.tryEmit(SessionEvent.Reconnecting(sessionId))
                     }
 
                     is RoomEvent.Reconnected -> {
-                        _events.tryEmit(SessionEvent.Reconnected(boundSessionId))
+                        _events.tryEmit(SessionEvent.Reconnected(sessionId))
                     }
 
                     is RoomEvent.Disconnected -> {
                         _events.tryEmit(
                             SessionEvent.Disconnected(
-                                sessionId = boundSessionId,
+                                sessionId = sessionId,
                                 reason = event.reason.name,
                             ),
                         )
@@ -351,5 +353,24 @@ class LiveKitLiveSession(
         const val CAPTURE_WIDTH = 1280
         const val CAPTURE_HEIGHT = 720
         const val CAPTURE_FPS = 30
+    }
+}
+
+internal suspend fun publishRequiredTracks(
+    video: suspend () -> Boolean,
+    audio: suspend () -> Boolean,
+) {
+    try {
+        currentCoroutineContext().ensureActive()
+        if (!video()) throw PublishFailure()
+        currentCoroutineContext().ensureActive()
+        if (!audio()) throw PublishFailure()
+        currentCoroutineContext().ensureActive()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: PublishFailure) {
+        throw failure
+    } catch (error: Exception) {
+        throw PublishFailure(error)
     }
 }

@@ -302,6 +302,26 @@ Các chặng dưới đây đang đề xuất tại mốc `2fc387c`. Chặng 10 
 - **Đạt khi** thử video thất bại, audio thất bại sau video, lỗi ngoại lệ và kết nối bị treo. Không trường hợp lỗi nào báo LIVE. Bấm bắt đầu liên tục chỉ tạo một phiên. Dừng hai lần an toàn và phản hồi muộn không thể đóng phiên mới.
 - Lặp năm lần mở, đổi camera và rời phòng. Xác nhận chỉ báo camera, micro tắt và máy xem không còn nhận track sau khi dừng.
 
+**Kết quả 26/12/2026. Đạt 10A trong phạm vi thử kín.**
+
+- LiveKit Android 2.32.0 trả Boolean cho từng lần phát. Đã kiểm tra cả hai kết quả, đưa kết nối ra ngoài khóa và gắn tác vụ khởi động với phiên. Kiểm thử giả bao gồm dừng khi lấy token, kết nối, phát video hoặc audio, lỗi một phần, bấm trùng và phản hồi cũ sau khi mở phiên mới.
+- Redmi Note 9 Pro gặp `NotImplementedError` từ `LocalVideoTrack.createCameraTrack` khi SDK không tạo được bộ thu. Đã tái hiện đường lỗi bằng test và chuyển sang báo lỗi, dọn phiên, cho phép thử lại. Chưa xác định vì sao thiết bị không cấp được camera ở lần đầu.
+- Sau sửa, 40/40 unit test đạt. Build debug và release đạt, lint debug có 0 lỗi và 10 cảnh báo. APK release qua kiểm tra căn chỉnh ZIP 16 KB và sáu thư viện ARM64 có căn chỉnh ELF 16 KB. Chưa thử trên kernel 16 KB.
+- Bản debug trên Redmi qua 5/5 vòng xem trước, đổi giữa camera 1 và 0 rồi dừng trong cùng tiến trình. Kiểm tra bằng box-adb cho thấy dịch vụ camera không còn client Live Lab sau mỗi vòng. Không bật micro hoặc phát lên Cloud trong bài này.
+
+**Thử LiveKit Cloud ngày 26/12/2026, bản debug sau a874f47 có thay đổi 10A chưa commit.** Redmi Note 9 Pro phát, Mac dùng LiveKit Python 1.4.0 chỉ nhận và đếm frame, không lưu nội dung. Gói Build hiển thị 1 GB trên 50 GB và 0 USD trước khi thử. Đã tắt Development Token Server ngay sau khi cấp token. Viewer giữ nguyên phòng trong khi host rời và vào lại bằng cùng danh tính.
+
+| Vòng | Camera trước và sau đổi (ID) | Frame video nhận | Frame audio nhận | PSS sau dừng (KiB) | Luồng sau dừng |
+|---|---|---:|---:|---:|---:|
+| 1 | 0 sang 1 | 569 | 2167 | 220485 | 78 |
+| 2 | 1 sang 0 | 364 | 1670 | 232946 | 78 |
+| 3 | 0 sang 1 | 335 | 1557 | 234717 | 77 |
+| 4 | 1 sang 0 | 357 | 1585 | 227925 | 78 |
+| 5 | 0 sang 1 | 405 | 1884 | 235432 | 79 |
+
+- Cả năm vòng trong cùng tiến trình. Viewer nhận một track mỗi loại, không phát sinh track trùng khi đổi camera và còn 0 track sau mỗi lần host rời. Android xác nhận micro hoạt động khi phát, hết ghi âm và không còn camera của ứng dụng sau dừng. Vòng 1 đối chiếu đổi camera qua lịch sử dịch vụ Android vì lần lấy mẫu sau đổi về muộn.
+- PSS trước vòng đầu là 202113 KiB. Các mẫu ngắn sau dừng dao động, chưa đủ kết luận về rò rỉ bộ nhớ. Thời lượng từng vòng khác nhau. Đây là phép thử chủ động rời và kết nối lại, chưa thử mất mạng tự phục hồi hoặc đánh giá chất lượng âm thanh.
+
 ### Chặng 10B. Quyền sở hữu texture GPU (P0)
 
 - So sánh lượt B và C với cùng đầu vào. Làm chậm bên nhận texture trong bộ thử, đổi camera và kích thước, tạo lại EGL khi còn frame đang mượn.

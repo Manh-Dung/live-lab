@@ -101,9 +101,6 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
-        viewModelScope.launch {
-            coordinator.stop()
-        }
-        super.onCleared()
+        liveSession.close()
     }
 }

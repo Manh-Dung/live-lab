@@ -6,6 +6,7 @@ import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -19,6 +20,18 @@ interface SessionAccess {
         serverUrl: String,
         rawToken: String,
     ): Result<SessionCredentials>
+}
+
+class PublishFailure(cause: Throwable? = null) : Exception("Required track publication failed", cause)
+
+// Camera setup can return a non-Exception failure (LiveKit 2.32.0 has a
+// NotImplementedError path when the camera capturer is unavailable).
+internal fun Result<Unit>.requirePreview() {
+    getOrElse { error ->
+        if (error is CancellationException) throw error
+        if (error is Error && error !is NotImplementedError) throw error
+        throw PublishFailure(error)
+    }
 }
 
 interface LiveSession {
