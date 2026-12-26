@@ -17,8 +17,8 @@ Ngày kiểm tra 26/12/2026. Tài liệu này ghi lại cấu hình máy tại t
 | Kotlin và Kotlin Gradle Plugin | 2.5.0 | Dùng Kotlin tích hợp của AGP 9. Không áp dụng thêm plugin org.jetbrains.kotlin.android |
 | Compose Compiler Gradle Plugin | 2.5.0 | Khai báo org.jetbrains.kotlin.plugin.compose cùng phiên bản Kotlin. Kiểm tra KGP thực tế sau khi Gradle giải quyết phụ thuộc |
 | Jetpack Compose BOM | 2026.12.00 | BOM ổn định. UI, Foundation và Runtime 1.13.1, Material 3 phiên bản 1.5.0. BOM không quản lý trình biên dịch |
-| Android SDK Platform | 37.2, gói platforms;android-37.2 | Cần bổ sung. Đặt compileSdk ở API 37, minor 2. Bản 37.1 cũng đạt mức tối thiểu của UI và Foundation đã kiểm tra |
-| SDK Build Tools | 36.0.0 mặc định của AGP 9.4 | Chưa có đúng bản mặc định. Để AGP chọn và bổ sung nếu yêu cầu khi thiết lập. Đã có 36.1.0 và 37.0.0 |
+| Android SDK Platform | 37.2, gói platforms;android-37.2 | Đã cài (revision 2). Đặt compileSdk ở API 37, minor 2. Bản 37.1 cũng đạt mức tối thiểu của UI và Foundation đã kiểm tra |
+| SDK Build Tools | 36.0.0 mặc định của AGP 9.4 | Đã cài 36.0.0. Còn có 36.1.0 và 37.0.0 |
 | Android API ứng dụng | minSdk 24, targetSdk 37 dự kiến | minSdk 24 theo các gói Compose đã xem. Xác nhận lại toàn bộ phụ thuộc và manifest hợp nhất. Máy thử API 31 cần kiểm tra hành vi thực tế |
 | LiveKit Android | io.livekit:livekit-android:2.32.0 | Bản ổn định của SDK. Bắt đầu bằng SDK chính và LiveKit Cloud, chưa thêm SDK giao diện hoặc máy chủ riêng |
 | WebRTC | io.github.webrtc-sdk:android-prefixed:150.7871.10 | Do LiveKit 2.32.0 kéo theo. Không khai báo thêm bản WebRTC song song. Xác minh lại cây phụ thuộc của bản release |
@@ -53,14 +53,14 @@ Nguồn đối chiếu bổ sung gồm [Kotlin releases](https://kotlinlang.org/
 | Hệ điều hành | macOS 27.2.1, build 26B131 |
 | Android Studio | Build AI-262.10968.63.2622.16840690, thư mục cấu hình AndroidStudio2026.2.2 |
 | Java | JAVA_HOME trỏ tới JBR 25.0.4 của Android Studio. Homebrew OpenJDK 17.0.20 hoạt động độc lập |
-| Android SDK | ~/Library/Android/sdk. Platform 30, 31, 33, 34, 35, 36 |
-| SDK Build Tools | 34.0.0, 35.0.0, 36.1.0, 37.0.0 |
+| Android SDK | ~/Library/Android/sdk. Platform 30, 31, 33, 34, 35, 36, 37.2 |
+| SDK Build Tools | 34.0.0, 35.0.0, 36.0.0, 36.1.0, 37.0.0 |
 | Công cụ dòng lệnh | Command-line Tools 23.0, Android CLI 1.0.16625370, ADB 1.0.41 từ Platform Tools 37.0.1 |
 | PATH | Có adb. Android CLI nằm trong cmdline-tools/latest/bin, gọi được bằng đường dẫn đầy đủ |
 | Gradle đã lưu | 8.10.2, 8.14, 8.14.5. Chưa có Wrapper riêng của Live Lab |
 | Plugin đã lưu | AGP 8.4.0 và 8.7.1, KGP 1.9.24 và 2.0.21. Đây là cache, chưa phải phiên bản dự án |
 | Native | NDK 28.2.13676358, CMake 3.22.1, có trình biên dịch cho Android ARM64 |
-| Rust | rustc và Cargo 1.100.1. Target hiện có cho Apple Silicon macOS, iOS và trình giả lập iOS |
+| Rust | rustc và Cargo 1.100.1. Target hiện có gồm Apple Silicon macOS, iOS, trình giả lập iOS và `aarch64-linux-android`. Đã cài `cargo-ndk 4.1.2` |
 | Trình duyệt | Brave 159.1.101.68 và Safari 27.2. Dùng Brave để đo đầu tiên, Safari để đối chiếu |
 
 Không cần cài Gradle hoặc trình biên dịch Kotlin toàn hệ thống khi dùng Wrapper và plugin của dự án. Chưa đổi cấu hình IDE, biến môi trường hay công cụ trên máy.
@@ -87,10 +87,10 @@ Nguồn tại máy gồm thuộc tính Android, thông tin camera và SurfaceFli
 
 | Thời điểm | Việc cần làm | Điều kiện xác nhận |
 |---|---|---|
-| Trước buổi thử kín | Tạo hoặc chọn dự án LiveKit Cloud miễn phí. Kiểm tra [Usage and limits](https://docs.livekit.io/deploy/admin/quotas-and-limits/) trong cài đặt dự án | Đủ phút và dung lượng. Chưa kiểm tra tài khoản hoặc hạn mức thực còn lại |
+| Trước buổi thử kín | Đã tạo dự án LiveKit Cloud `live-lab` gói **Build** miễn phí | Project ID `p_gq7jikmws2m`, host `live-lab-qvxfqksb.livekit.cloud`, vùng `United States` (chỉ có US hoặc EU Frankfurt), `Agent observability`: Disabled. Codec bật: Opus, Audio RED, H.264, VP8, VP9, AV1. Hạn mức Build (dùng chung với dự án `Test`): 100 concurrent participants, 2 concurrent Egress, 2 total Ingresses, 1K Server API req/min, 1 deployed agent, 5 concurrent agent sessions. Bandwidth tháng 12: `0GB`, hóa đơn dự kiến: `$0.00` |
 | Khi bắt đầu chặng 1 | Chọn phương án SDK, thiết lập Wrapper, JDK và các plugin trong phạm vi dự án | Đồng bộ thành công, kiểm tra metadata AAR, cây phụ thuộc, lint và build debug cùng release. Khóa phiên bản sau khi xác minh |
-| Khi kết nối lần đầu | Dùng [Development Token Server](https://docs.livekit.io/frontends/build/authentication/development-token-server/) cho hai danh tính do mình kiểm soát trong cùng phòng rồi tắt sau buổi thử | Mac xem và nghe được. Không cần server riêng. Không lưu khóa hoặc token vào Git hay APK |
-| Chặng 4 | Bổ sung target aarch64-linux-android. cargo-ndk chưa có trong PATH, chỉ cần cài nếu chọn cách build đó | Thư viện ARM64 nạp được ở bản release, có phép đo chi phí JNI |
+| Khi kết nối lần đầu | Dùng [Development Token Server](https://docs.livekit.io/frontends/build/authentication/development-token-server/) cho hai danh tính do mình kiểm soát trong cùng phòng rồi tắt sau buổi thử | Hiện đang **Off** tại `Settings -> General -> Options`. Chỉ bật khi chạy buổi thử kín rồi tắt lại. Không lưu khóa hoặc token vào Git hay APK |
+| Chặng 4 | Đã có target `aarch64-linux-android` và `cargo-ndk 4.1.2` | Cần biên dịch và nạp thử thư viện ARM64 ở bản release, đo chi phí JNI khi đến chặng 4 |
 | Trước khi mở rộng thiết bị | Kiểm tra ABI, căn chỉnh và khả năng chạy trên môi trường trang nhớ 16 KiB | Xác minh toàn bộ tệp .so, kể cả WebRTC và thư viện bắc cầu |
 
 ## 5. Mục tiêu benchmark
