@@ -1,6 +1,7 @@
 package com.livelab.app.adapter
 
 import android.content.Context
+import android.os.SystemClock
 import com.livelab.app.application.EffectControl
 import com.livelab.app.application.LiveSession
 import com.livelab.app.application.PublishFailure
@@ -9,6 +10,7 @@ import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.InteractionKind
+import com.livelab.app.domain.InteractionPolicy
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
@@ -213,11 +215,11 @@ class LiveKitLiveSession(
         }
         val currentRoom = room ?: return Result.failure(IllegalStateException("No active room"))
         val payload = JSONObject()
+            .put("v", InteractionPolicy.PACKET_VERSION)
             .put("id", interaction.id)
             .put("kind", interaction.kind.name)
-            .put("sender", interaction.sender)
             .put("text", interaction.text)
-            .put("ts", interaction.timestampMs)
+            .put("count", interaction.count.coerceIn(1, InteractionPolicy.MAX_HEART_DELTA))
             .toString()
             .toByteArray(Charsets.UTF_8)
         val reliability = if (interaction.kind == InteractionKind.CHAT) {
@@ -323,7 +325,14 @@ class LiveKitLiveSession(
 
                     is RoomEvent.DataReceived -> {
                         if (event.topic == INTERACTION_TOPIC) {
-                            parseInteraction(event.data)?.let { _interactions.tryEmit(it) }
+                            val sender = event.participant?.identity?.value
+                            if (!sender.isNullOrBlank()) {
+                                parseInteraction(
+                                    bytes = event.data,
+                                    sender = sender,
+                                    sessionId = sessionId,
+                                )?.let { _interactions.tryEmit(it) }
+                            }
                         }
                     }
 
@@ -339,8 +348,14 @@ class LiveKitLiveSession(
         CameraFacing.BACK -> CameraPosition.BACK
     }
 
-    private fun parseInteraction(bytes: ByteArray): RoomInteraction? = try {
+    private fun parseInteraction(
+        bytes: ByteArray,
+        sender: String,
+        sessionId: Long,
+    ): RoomInteraction? = try {
         val json = JSONObject(String(bytes, Charsets.UTF_8))
+        val version = json.optInt("v", InteractionPolicy.PACKET_VERSION)
+        if (version != InteractionPolicy.PACKET_VERSION) return null
         val id = json.optString("id")
         if (id.isBlank()) return null
         val kind = when (json.optString("kind")) {
@@ -348,12 +363,28 @@ class LiveKitLiveSession(
             InteractionKind.CHAT.name -> InteractionKind.CHAT
             else -> return null
         }
+        val count = if (kind == InteractionKind.HEART) {
+            val raw = json.optInt("count", 1)
+            if (raw !in 1..InteractionPolicy.MAX_HEART_DELTA) return null
+            raw
+        } else {
+            1
+        }
+        val text = if (kind == InteractionKind.CHAT) {
+            val cleaned = json.optString("text", "").trim().take(InteractionPolicy.MAX_CHAT_LENGTH)
+            if (cleaned.isEmpty()) return null
+            cleaned
+        } else {
+            ""
+        }
         RoomInteraction(
             id = id,
             kind = kind,
-            sender = json.optString("sender", "viewer"),
-            text = json.optString("text", ""),
-            timestampMs = json.optLong("ts", System.currentTimeMillis()),
+            sender = sender,
+            text = text,
+            timestampMs = SystemClock.elapsedRealtime(),
+            sessionId = sessionId,
+            count = count,
         )
     } catch (_: Throwable) {
         null

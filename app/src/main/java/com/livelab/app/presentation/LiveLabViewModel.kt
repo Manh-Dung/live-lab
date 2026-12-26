@@ -1,6 +1,7 @@
 package com.livelab.app.presentation
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.livelab.app.adapter.AndroidSessionAccess
@@ -24,6 +25,7 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         liveSession = liveSession,
         effectControl = liveSession,
         scope = viewModelScope,
+        clockMs = { SystemClock.elapsedRealtime() },
     )
 
     val state: StateFlow<SessionState> = coordinator.state
@@ -82,9 +84,9 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         coordinator.setMusicGain(gain)
     }
 
-    fun sendChat(text: String) {
+    fun sendChat(text: String, retryId: String? = null) {
         viewModelScope.launch {
-            coordinator.sendChat(text)
+            coordinator.sendChat(text, retryId)
         }
     }
 

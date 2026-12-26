@@ -27,6 +27,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.livelab.app.R
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionPhase
 import com.livelab.app.domain.SessionState
@@ -65,7 +67,7 @@ fun LiveLabScreen(
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
     onMusicGainChange: (Float) -> Unit,
-    onSendChat: (String) -> Unit,
+    onSendChat: (String, String?) -> Unit,
     onSendHeart: () -> Unit,
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
@@ -321,12 +323,30 @@ fun LiveLabScreen(
                     }
 
                     state.interactionState.messages.forEach { msg ->
-                        Text(
-                            text = "${msg.sender}: ${msg.text}",
-                            color = Color(0xFFE5EAF0),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${msg.sender}: ${msg.text}",
+                                color = Color(0xFFE5EAF0),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (msg.delivery == MessageDelivery.FAILED) {
+                                TextButton(onClick = { onSendChat(msg.text, msg.id) }) {
+                                    Text(stringResource(R.string.action_retry_chat))
+                                }
+                            } else if (msg.delivery == MessageDelivery.SENDING) {
+                                Text(
+                                    text = stringResource(R.string.status_chat_sending),
+                                    color = Color(0xFFB8C0CC),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -344,7 +364,7 @@ fun LiveLabScreen(
                         Button(
                             onClick = {
                                 if (chatDraft.isNotBlank()) {
-                                    onSendChat(chatDraft)
+                                    onSendChat(chatDraft, null)
                                     chatDraft = ""
                                 }
                             },

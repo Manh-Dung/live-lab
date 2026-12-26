@@ -5,6 +5,7 @@ import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
 import com.livelab.app.domain.InteractionState
+import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
@@ -16,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -30,7 +32,8 @@ class LiveSessionCoordinator(
     private val access: SessionAccess,
     private val liveSession: LiveSession,
     private val effectControl: EffectControl = EffectControl { },
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val mutex = Mutex()
     private val interactionPolicy = InteractionPolicy()
@@ -61,6 +64,10 @@ class LiveSessionCoordinator(
     }
 
     private var starting: Job? = null
+    private var heartFlushJob: Job? = null
+    private var chatBatchJob: Job? = null
+    private var expiryJob: Job? = null
+    private val pendingChatBatch = ArrayDeque<RoomInteraction>(InteractionPolicy.MAX_CHAT_BATCH)
 
     suspend fun refreshPermissions(permanentlyDenied: Boolean? = null) {
         val revokedId = mutex.withLock {
@@ -223,55 +230,155 @@ class LiveSessionCoordinator(
         effectControl.applyEffect(config)
     }
 
-    suspend fun sendChat(rawText: String) {
+    suspend fun sendChat(rawText: String, retryId: String? = null): Boolean {
         val text = rawText.trim()
-        if (text.isEmpty()) return
-        val nowMs = System.currentTimeMillis()
+        if (text.isEmpty()) return false
+        val nowMs = clockMs()
         val sessionId: Long
         val interaction: RoomInteraction
+        val isInRoom: Boolean
         mutex.withLock {
-            if (!interactionPolicy.canSend(InteractionKind.CHAT, nowMs)) return
+            if (!interactionPolicy.canSend(InteractionKind.CHAT, nowMs)) return false
             sessionId = activeSessionId
+            isInRoom = _state.value.isInRoom
+            val id = retryId ?: UUID.randomUUID().toString()
             interaction = RoomInteraction(
-                id = UUID.randomUUID().toString(),
+                id = id,
                 kind = InteractionKind.CHAT,
                 sender = LOCAL_SENDER,
                 text = text.take(InteractionPolicy.MAX_CHAT_LENGTH),
                 timestampMs = nowMs,
+                sessionId = sessionId,
+                delivery = if (isInRoom && sessionId != 0L) MessageDelivery.SENDING else MessageDelivery.SENT,
             )
-            val next = interactionPolicy.applyIncoming(_state.value.interactionState, interaction, nowMs)
+            val currentInteraction = _state.value.interactionState
+            val next = if (retryId != null && currentInteraction.messages.any { it.id == retryId }) {
+                interactionPolicy.markDelivery(currentInteraction, retryId, interaction.delivery)
+            } else {
+                interactionPolicy.applyIncoming(currentInteraction, interaction, nowMs, sessionId)
+            }
             _state.value = _state.value.copy(interactionState = next)
+            scheduleExpiryLocked(next, nowMs)
         }
-        if (sessionId != 0L && _state.value.isInRoom) {
-            liveSession.sendInteraction(sessionId, interaction)
+        if (sessionId != 0L && isInRoom) {
+            val result = liveSession.sendInteraction(sessionId, interaction)
+            val delivery = if (result.isSuccess) MessageDelivery.SENT else MessageDelivery.FAILED
+            mutex.withLock {
+                if (activeSessionId == sessionId) {
+                    val updated = interactionPolicy.markDelivery(_state.value.interactionState, interaction.id, delivery)
+                    _state.value = _state.value.copy(interactionState = updated)
+                }
+            }
         }
+        return true
     }
 
     suspend fun sendHeart() {
-        val nowMs = System.currentTimeMillis()
         val sessionId: Long
-        val interaction: RoomInteraction
         mutex.withLock {
-            if (!interactionPolicy.canSend(InteractionKind.HEART, nowMs)) return
             sessionId = activeSessionId
-            interaction = RoomInteraction(
+            val current = _state.value.interactionState
+            _state.value = _state.value.copy(
+                interactionState = current.copy(heartCount = current.heartCount + 1),
+            )
+            interactionPolicy.recordHeartTap()
+            if (sessionId != 0L && _state.value.isInRoom && heartFlushJob?.isActive != true) {
+                heartFlushJob = scope.launch {
+                    delay(InteractionPolicy.HEART_WINDOW_MS)
+                    flushPendingHearts()
+                }
+            }
+        }
+    }
+
+    private suspend fun flushPendingHearts() {
+        val payload: Pair<Long, RoomInteraction>? = mutex.withLock {
+            val sessionId = activeSessionId
+            if (sessionId == 0L || !_state.value.isInRoom) {
+                heartFlushJob = null
+                return@withLock null
+            }
+            val nowMs = clockMs()
+            val delta = interactionPolicy.takePendingHearts(nowMs)
+            if (delta <= 0) {
+                heartFlushJob = null
+                return@withLock null
+            }
+            val event = RoomInteraction(
                 id = UUID.randomUUID().toString(),
                 kind = InteractionKind.HEART,
                 sender = LOCAL_SENDER,
                 timestampMs = nowMs,
+                sessionId = sessionId,
+                count = delta,
             )
-            val next = interactionPolicy.applyIncoming(_state.value.interactionState, interaction, nowMs)
-            _state.value = _state.value.copy(interactionState = next)
+            heartFlushJob = if (interactionPolicy.pendingHeartCount() > 0) {
+                scope.launch {
+                    delay(InteractionPolicy.HEART_WINDOW_MS)
+                    flushPendingHearts()
+                }
+            } else {
+                null
+            }
+            sessionId to event
         }
-        if (sessionId != 0L && _state.value.isInRoom) {
-            liveSession.sendInteraction(sessionId, interaction)
+        if (payload != null) {
+            liveSession.sendInteraction(payload.first, payload.second)
         }
     }
 
     private suspend fun applyInteraction(event: RoomInteraction) = mutex.withLock {
-        val nowMs = System.currentTimeMillis()
-        val next = interactionPolicy.applyIncoming(_state.value.interactionState, event, nowMs)
+        if (event.kind == InteractionKind.CHAT) {
+            if (pendingChatBatch.size >= InteractionPolicy.MAX_CHAT_BATCH) {
+                val current = _state.value.interactionState
+                _state.value = _state.value.copy(
+                    interactionState = current.copy(droppedOverflow = current.droppedOverflow + 1),
+                )
+                return@withLock
+            }
+            pendingChatBatch.addLast(event)
+            if (chatBatchJob?.isActive != true) {
+                chatBatchJob = scope.launch {
+                    delay(InteractionPolicy.CHAT_BATCH_MS)
+                    flushChatBatch()
+                }
+            }
+            return@withLock
+        }
+        val nowMs = clockMs()
+        val next = interactionPolicy.applyIncoming(_state.value.interactionState, event, nowMs, activeSessionId)
         _state.value = _state.value.copy(interactionState = next)
+        scheduleExpiryLocked(next, nowMs)
+    }
+
+    private suspend fun flushChatBatch() = mutex.withLock {
+        chatBatchJob = null
+        if (pendingChatBatch.isEmpty()) return@withLock
+        val nowMs = clockMs()
+        var next = _state.value.interactionState
+        while (pendingChatBatch.isNotEmpty()) {
+            val event = pendingChatBatch.removeFirst()
+            next = interactionPolicy.applyIncoming(next, event, nowMs, activeSessionId)
+        }
+        _state.value = _state.value.copy(interactionState = next)
+        scheduleExpiryLocked(next, nowMs)
+    }
+
+    private fun scheduleExpiryLocked(interactionState: InteractionState, nowMs: Long) {
+        expiryJob?.cancel()
+        val delayMs = interactionPolicy.nextExpiryDelayMs(interactionState, nowMs) ?: run {
+            expiryJob = null
+            return
+        }
+        expiryJob = scope.launch {
+            delay(delayMs)
+            mutex.withLock {
+                val currentNow = clockMs()
+                val pruned = interactionPolicy.pruneExpired(_state.value.interactionState, currentNow)
+                _state.value = _state.value.copy(interactionState = pruned)
+                scheduleExpiryLocked(pruned, currentNow)
+            }
+        }
     }
 
     suspend fun stop(statusDetail: String? = null, error: SessionError? = null) =
@@ -303,7 +410,12 @@ class LiveSessionCoordinator(
                     return
                 }
                 if (reconciled.isSuccess) {
-                    _state.value = _state.value.copy(phase = SessionPhase.LIVE, error = null)
+                    val current = _state.value
+                    _state.value = current.copy(
+                        phase = SessionPhase.LIVE,
+                        error = null,
+                        interactionState = current.interactionState.copy(hasReconnectGap = true),
+                    )
                     false
                 } else {
                     true
@@ -328,6 +440,13 @@ class LiveSessionCoordinator(
             activeSessionId = 0L
             val pending = starting
             starting = null
+            heartFlushJob?.cancel()
+            heartFlushJob = null
+            chatBatchJob?.cancel()
+            chatBatchJob = null
+            expiryJob?.cancel()
+            expiryJob = null
+            pendingChatBatch.clear()
             interactionPolicy.reset()
             _state.value = _state.value.copy(phase = SessionPhase.STOPPING)
             pending
