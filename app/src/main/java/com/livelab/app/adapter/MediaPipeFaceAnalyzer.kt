@@ -28,9 +28,15 @@ import java.util.concurrent.atomic.AtomicReference
 class MediaPipeFaceAnalyzer(
     private val context: Context,
     private val modelAssetPath: String = DEFAULT_MODEL_ASSET,
-    private val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
+    initialMinIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
     private val onStats: (FaceAnalysisStats) -> Unit = {},
 ) {
+    @Volatile
+    private var minIntervalMs: Long = initialMinIntervalMs
+
+    fun setMinIntervalMs(intervalMs: Long) {
+        minIntervalMs = intervalMs.coerceAtLeast(50L)
+    }
     private val busy = AtomicBoolean(false)
     private val droppedFrames = AtomicLong(0L)
     private val lastSubmittedRealtimeMs = AtomicLong(0L)

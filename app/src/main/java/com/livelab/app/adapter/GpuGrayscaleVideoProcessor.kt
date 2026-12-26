@@ -16,6 +16,7 @@ import com.livelab.app.domain.FaceLandmarkSnapshot
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.PoseTrailSnapshot
+import com.livelab.app.domain.ThermalDegradationPlan
 import com.livelab.app.domain.WristTrailSample
 import livekit.org.webrtc.GlShader
 import livekit.org.webrtc.GlTextureFrameBuffer
@@ -45,6 +46,9 @@ class GpuGrayscaleVideoProcessor(
 
     @Volatile
     private var faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES
+
+    @Volatile
+    private var allowDecorativeAi: Boolean = true
 
     private var lastRenderSessionId: Long = 0L
     private var lastRenderGeneration: Long = 0L
@@ -113,9 +117,23 @@ class GpuGrayscaleVideoProcessor(
     override fun applyEffect(config: EffectConfig) {
         grayscaleIntensity = config.clampedIntensity
         faceOverlayMode = config.faceOverlayMode
-        val useFace = config.faceOverlayMode == FaceOverlayMode.LANDMARKS ||
-            config.faceOverlayMode == FaceOverlayMode.GLASSES
-        val usePose = config.faceOverlayMode == FaceOverlayMode.WRIST_TRAILS
+        syncAnalyzerStates()
+    }
+
+    fun applyThermalPlan(plan: ThermalDegradationPlan) {
+        allowDecorativeAi = plan.allowDecorativeAi
+        faceAnalyzer?.setMinIntervalMs(plan.faceAiIntervalMs)
+        poseAnalyzer?.setMinIntervalMs(plan.poseAiIntervalMs)
+        syncAnalyzerStates()
+    }
+
+    private fun syncAnalyzerStates() {
+        val allow = allowDecorativeAi
+        val useFace = allow && (
+            faceOverlayMode == FaceOverlayMode.LANDMARKS ||
+                faceOverlayMode == FaceOverlayMode.GLASSES
+            )
+        val usePose = allow && faceOverlayMode == FaceOverlayMode.WRIST_TRAILS
         faceAnalyzer?.setEnabled(useFace)
         poseAnalyzer?.setEnabled(usePose)
     }
@@ -156,7 +174,7 @@ class GpuGrayscaleVideoProcessor(
         }
 
         val intensity = grayscaleIntensity
-        val mode = faceOverlayMode
+        val mode = if (allowDecorativeAi) faceOverlayMode else FaceOverlayMode.OFF
         val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
         val activePose = currentPoseSnapshot(mode)
         val needsRender = intensity > PASSTHROUGH_EPSILON || activeFace != null || activePose != null

@@ -24,8 +24,14 @@ import java.util.concurrent.atomic.AtomicReference
 class MediaPipePoseAnalyzer(
     private val context: Context,
     private val modelAssetPath: String = DEFAULT_MODEL_ASSET,
-    private val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
+    initialMinIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
 ) {
+    @Volatile
+    private var minIntervalMs: Long = initialMinIntervalMs
+
+    fun setMinIntervalMs(intervalMs: Long) {
+        minIntervalMs = intervalMs.coerceAtLeast(50L)
+    }
     private val motionFilter: MotionFilter = try {
         RustMotionFilter()
     } catch (t: Throwable) {

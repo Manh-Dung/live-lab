@@ -57,6 +57,11 @@ class LiveKitLiveSession(
         poseAnalyzer = poseAnalyzer,
     )
 
+    private val thermalMonitor = AndroidThermalMonitor(
+        context = context.applicationContext,
+        onPlanChanged = { plan -> videoProcessor.applyThermalPlan(plan) },
+    )
+
     override fun applyEffect(config: EffectConfig) {
         videoProcessor.applyEffect(config)
         audioMixer.updateConfig(config.audioMixConfig)
@@ -220,6 +225,7 @@ class LiveKitLiveSession(
 
     override suspend fun stop() {
         activeSessionId = 0L
+        thermalMonitor.stop()
         faceAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         poseAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         roomEventsJob?.cancel()
@@ -266,6 +272,7 @@ class LiveKitLiveSession(
         created.audioProcessingController.bypassCapturePostProcessing = false
         room = created
         _activeRoom.value = created
+        thermalMonitor.start()
 
         roomEventsJob?.cancel()
         roomEventsJob = scope.launch {

@@ -230,6 +230,16 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** bản 720p30 qua bài thử 30 phút không crash, không tăng bộ nhớ liên tục, không nhân đôi track sau kết nối lại. Mục tiêu ban đầu trên mạng tốt là FPS nhận trung bình ít nhất 27 và không giảm quá 10% ở cuối phiên so với đầu phiên. Điều chỉnh theo máy dựa trên số liệu.
 
+**Kế hoạch & công cụ đo chặng 9 (đã chuẩn bị 26/12/2026)**
+- Chính sách giảm tải: `ThermalPolicy` (`domain/ThermalPolicy.kt`) có hysteresis cooldown `10 s` (giảm tải ngay khi nóng, chờ ổn định đủ `10 s` mới nâng lại; không bao giờ giảm chất lượng tiếng hay lớp bảo vệ riêng tư):
+  - `NORMAL` (`status 0–1`): Face `100 ms`, Pose `110 ms`, bật AI trang trí.
+  - `MODERATE` (`status 2`): Face/Pose hạ về `250 ms`.
+  - `SEVERE` (`status >= 3`): tắt AI trang trí (`allowDecorativeAi = false`), giữ video/audio cốt lõi.
+- Bộ lắng nghe Android Thermal API (`API 29+`): `AndroidThermalMonitor` (`adapter/AndroidThermalMonitor.kt`), log `LiveLabThermal`.
+- Script thu số liệu tự động: `scripts/soak_collect.sh [interval_sec] [samples] [output.csv]` (dùng `box-adb`, xuất CSV `timestamp,thermal_status,battery_pct,temp_c,pss_kb`, không ghi serial/IP/token).
+- Kịch bản chuẩn 30 phút (60 mẫu × `30 s`): 5 phút đầu (`0–5m`) so với 5 phút cuối (`25–30m`), đối chiếu thêm `FPS` / `dropped` phía Mac (`getVideoPlaybackQuality()` / `chrome://webrtc-internals`).
+- Kết quả smoke test `scripts/soak_collect.sh 5 3` (26/12/2026, Redmi Note 9 Pro `joyeuse`, trạng thái nghỉ): thu đủ 5 cột CSV (`thermal_status = 0`, pin `71% -> 70%`, nhiệt `21.3 °C -> 21.2 °C`, RAM PSS `120,887 -> 136,252 -> 136,014 KB`); đã gắn `AndroidThermalMonitor` vào `LiveKitLiveSession`, `ThermalPolicyTest` / `lintDebug` / `assembleDebug` đạt. Chưa chạy lượt bền 30 phút phát live `720p30`.
+
 ## Chặng 10. Hiểu đường truyền và hạn mức LiveKit Cloud
 
 - Vẽ lại hành trình từ token, báo hiệu, ICE, STUN, TURN đến SFU. Giải thích vì sao có thể vào phòng nhưng chưa chắc đã nhận được video.
