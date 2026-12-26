@@ -8,6 +8,13 @@
 2. Kiểm tra trạng thái Git, phiên bản công cụ đã khóa và hướng dẫn gần tệp cần sửa. Khi kho đã được lập chỉ mục, dùng đồ thị codebase-memory để lần từ điểm vào đến nơi sở hữu trạng thái hoặc tài nguyên. Đối chiếu với mã hiện hành.
 3. Xác định hành vi phải giữ, lỗi cần tái hiện và phép thử nhỏ nhất chứng minh kết quả. Giới hạn thay đổi ở chặng được yêu cầu. Với tác vụ tài liệu, không tạo khung ứng dụng, cài SDK hay thêm thư viện.
 
+## Hạ tầng trong giai đoạn nghiên cứu
+
+- Dùng LiveKit Cloud trong hạn mức miễn phí và WebRTC tích hợp trong SDK. Thử kín bằng Development Token Server của LiveKit Cloud rồi tắt sau buổi thử. Không tự dựng máy chủ, triển khai WebRTC riêng hay tạo backend cho bản thử này.
+- Chỉ thêm dịch vụ khi tính năng thực sự cần. Ưu tiên dịch vụ có sẵn do nhà cung cấp vận hành, có gói miễn phí phù hợp. Nếu còn thiếu chức năng, ghi rõ giới hạn và chỉ bổ sung phần tối thiểu, chẳng hạn hàm cấp token an toàn trước khi mời người ngoài.
+- Kiểm tra hạn mức và điều kiện tính phí trước khi chạy thử. Nếu không đủ, giảm quy mô hoặc hoãn phép thử. Không tự bật tính năng trả phí, nâng gói hoặc chuyển sang self-host để xử lý việc hết hạn mức.
+- Self-host chỉ thuộc bài nghiên cứu nâng cao tùy chọn ở chặng 11 khi người dùng yêu cầu. Không đưa việc cài Docker, chạy LiveKit Server hoặc thuê VPS vào điều kiện thiết lập hay nghiệm thu ứng dụng.
+
 ## Tái sử dụng trước khi tự viết
 
 - Kiểm tra lần lượt mã hiện có, API nền tảng, SDK đã dùng rồi các dự án mã nguồn mở trong mục 2 của ARCHITECTURE.md. Với tính năng mới, tra tài liệu, mẫu chính thức, bản phát hành và lỗi liên quan trước khi tự triển khai thuật toán hoặc hạ tầng.

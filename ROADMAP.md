@@ -1,12 +1,14 @@
 # Live Lab
 
-Lộ trình thực hành livestream Android với Kotlin, Rust, GPU shader và LiveKit.
+Lộ trình thực hành livestream Android với Kotlin, Rust, GPU shader và LiveKit Cloud.
 
 ## Đích đến
 
 Dùng điện thoại Android phát video dọc khi người dẫn nhảy, có nhạc nền, filter làm đẹp và vệt sáng bám theo cổ tay. Người xem trên trình duyệt Mac nhìn thấy hiệu ứng, nghe được nhạc lẫn giọng nói và có thể tương tác. Khi máy nóng hoặc mạng yếu, ứng dụng tự giảm tải và vẫn giữ cuộc live.
 
 Ưu tiên đầu tiên là giữ hình và tiếng ổn định suốt buổi. Bắt đầu với mục tiêu 720 × 1280 ở 30 FPS. Chỉ thử 1080p hoặc 60 FPS sau khi đo trên máy thật. Các con số dưới đây là mục tiêu thí nghiệm, chưa phải kết quả đo.
+
+**Ngân sách nghiên cứu là 0 đồng.** Dùng LiveKit Cloud trong hạn mức miễn phí và WebRTC tích hợp trong SDK. Bản thử kín giữa điện thoại và Mac không cần tự viết backend, triển khai máy chủ hay tự cài đặt giao thức WebRTC. Khi cần thêm chức năng, ưu tiên dịch vụ do nhà cung cấp vận hành có gói miễn phí phù hợp.
 
 ## Cách học
 
@@ -18,7 +20,8 @@ Dùng điện thoại Android phát video dọc khi người dẫn nhảy, có n
 | 3–4 | Người xem thấy filter GPU và ứng dụng gọi được Rust qua JNI |
 | 5–7 | Sticker bám mặt, vệt sáng theo tay, hiệu ứng khớp nhạc |
 | 8–9 | Có tương tác trong phòng, tự giảm tải và phục hồi sau gián đoạn |
-| 10–11 | Hiểu đường đi của dữ liệu, tự chạy server và đánh giá giới hạn mở rộng |
+| 10 | Giải thích đường truyền và dự toán mức sử dụng LiveKit Cloud |
+| 11 (tùy chọn) | Chọn bài nghiên cứu nâng cao theo nhu cầu, kể cả self-host |
 
 ## Kiến trúc và trách nhiệm
 
@@ -51,8 +54,8 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 - Kiểm kê điện thoại thật, phiên bản Android, chip, RAM, camera, GPU, mức OpenGL ES và khả năng mã hóa phần cứng. Ghi rõ thông số nào mới là khả năng công bố, thông số nào đã đo.
 - Kiểm tra Android Studio, JDK, Android SDK, ADB và khả năng chạy bản release để đo. Chọn phiên bản tương thích rồi khóa phiên bản khi khởi tạo ứng dụng. NDK và Rust để chặng 4.
-- Dùng Mac làm máy xem. Tạo dự án LiveKit Cloud miễn phí riêng cho thử nghiệm, kiểm tra hạn mức phút và dung lượng trước buổi dài. Dùng tai nghe để tránh hú.
-- Dùng hai danh tính riêng trong cùng phòng. Chỉ bật máy chủ cấp token phát triển khi thử riêng, tắt sau buổi thử. Không đưa API secret, token hay khóa ký vào Git hoặc APK.
+- Dùng Mac làm máy xem. Tạo dự án LiveKit Cloud riêng trên gói miễn phí. Trước mỗi buổi, so sánh số phút tham gia và dung lượng dự kiến với hạn mức còn lại. Nếu thiếu, rút ngắn hoặc hoãn buổi thử. Dùng tai nghe để tránh hú.
+- Dùng hai danh tính riêng trong cùng phòng. Bật Development Token Server có sẵn trên LiveKit Cloud cho buổi thử kín rồi tắt. Không đưa API secret, token hay khóa ký vào Git hoặc APK.
 
 **Đạt khi** ADB nhận máy, biết cách xem hạn mức và đã xác định được thiết bị phát, thiết bị xem. Chưa cần thuê VPS.
 
@@ -136,10 +139,11 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 - Dùng dữ liệu LiveKit cho chat thử nghiệm, thả tim và quà mô phỏng. Giới hạn tần suất, gom sự kiện và đặt thời gian hết hạn cho hiệu ứng.
 - Phân biệt hiệu ứng giao diện như tim bay với hiệu ứng cần ghép vào video như vương miện bám đầu. Kiểm tra khi người xem vào muộn.
-- Trước khi mời người ngoài, thay token phát triển bằng endpoint xác thực và cấp quyền theo phòng. Kiểm tra người xem không thể tự phát camera dù sửa giao diện.
-- Thêm khách mời, chia đôi màn hình và PK. Đếm điểm bằng dữ liệu thử. Nếu triển khai quà có giá trị, máy chủ phải xác nhận giao dịch và chống cộng trùng.
+- Dùng thiết bị hoặc tab thứ hai do mình kiểm soát để mô phỏng khách mời, chia đôi màn hình và PK. Đếm điểm bằng dữ liệu thử.
 
-**Đạt khi** khách vào hoặc rời không làm host mất track, quyền phát được kiểm tra phía máy chủ, sự kiện đến trùng không tăng điểm hai lần.
+**Đạt khi thử kín** nếu khách vào hoặc rời không làm host mất track và sự kiện đến trùng không tăng điểm hai lần.
+
+**Trước khi mời người ngoài**, tắt cơ chế cấp token phát triển. Ưu tiên dịch vụ xác thực có sẵn và chỉ bổ sung hàm cấp token phía máy chủ khi cần. Kiểm tra người xem không thể tự cấp quyền phát dù sửa ứng dụng. Đây là điều kiện mở phòng cho người ngoài, không chặn việc đo hiệu năng nội bộ ở chặng 9.
 
 ## Chặng 9. Duy trì hiệu năng khi máy nóng và mạng yếu
 
@@ -150,23 +154,23 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** bản 720p30 qua bài thử 30 phút không crash, không tăng bộ nhớ liên tục, không nhân đôi track sau kết nối lại. Mục tiêu ban đầu trên mạng tốt là FPS nhận trung bình ít nhất 27 và không giảm quá 10% ở cuối phiên so với đầu phiên. Điều chỉnh theo máy dựa trên số liệu.
 
-## Chặng 10. Học server từ phòng thử nghiệm trên Mac
+## Chặng 10. Hiểu đường truyền và hạn mức LiveKit Cloud
 
 - Vẽ lại hành trình từ token, báo hiệu, ICE, STUN, TURN đến SFU. Giải thích vì sao có thể vào phòng nhưng chưa chắc đã nhận được video.
-- Chạy LiveKit Server trên Mac trong mạng thử nghiệm riêng. Dùng địa chỉ LAN của Mac từ điện thoại. Giữ cấu hình phát triển trong mạng tin cậy, không mở cổng ra Internet.
-- Dùng cùng ứng dụng để so sánh Cloud và local. Thử thêm một người xem khi có thiết bị, đo lưu lượng gửi và nhận ở từng đầu.
-- Nghiên cứu simulcast và cách người xem chọn lớp hình phù hợp. Lập bảng chi phí theo số người xem, thời lượng và bitrate thực nhận.
+- Dùng thống kê WebRTC trên Mac để xác định đường kết nối và lớp video thực nhận. Nếu còn hạn mức, thêm một người xem để so sánh lưu lượng.
+- Ước tính số phút tham gia và dữ liệu gửi ra theo số người xem, thời lượng và bitrate. Đối chiếu với bảng sử dụng trên Cloud sau buổi thử.
 
-**Đạt khi** đổi được máy chủ qua cấu hình, mô tả rõ vai trò của ứng dụng, dịch vụ cấp token và SFU, giải thích được giới hạn đường truyền tại nhà.
+**Đạt khi** giải thích được vai trò của SDK, dịch vụ cấp token và SFU, đồng thời ước tính được thời lượng thử tiếp theo trong hạn mức miễn phí.
 
-## Chặng 11. Chọn hướng nâng cao từ số liệu
+## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
 | Khi gặp vấn đề | Thí nghiệm tiếp theo |
 |---|---|
 | CPU bị nghẽn ở một thuật toán | So sánh Rust thông thường với SIMD trên ARM bằng cùng bộ dữ liệu |
 | GPU bị nghẽn | Giảm số lượt render và texture trung gian, sau đó mới đánh giá Vulkan hoặc wgpu |
 | Camera mặc định thiếu điều khiển cần thiết | Thử bộ thu Camera2 riêng và đo lại số lần sao chép, độ trễ, độ ổn định |
-| Cần phát cho đông khán giả | Dùng OBS, FFmpeg và HLS trong mạng thử nghiệm, đo độ trễ so với WebRTC. Học vai trò RTMP, SRT và CDN |
+| Muốn nghiên cứu self-host | Chỉ khi chọn bài này mới chạy LiveKit Server trên Mac trong mạng riêng để so sánh với Cloud |
+| Cần phát cho đông khán giả | Đánh giá dịch vụ phát HLS có sẵn, so sánh độ trễ và chi phí với WebRTC trước khi cân nhắc tự dựng hạ tầng |
 | Cần hỗ trợ iOS | Tách phần Rust ít phụ thuộc Android, dùng cùng bộ kiểm thử và đánh giá Swift, Metal |
 | Chuẩn bị mở phòng công khai | Hoàn thành xác thực, phân quyền, giới hạn sử dụng, báo cáo, chặn và kiểm duyệt trước khi mở |
 
@@ -195,4 +199,4 @@ Sau mỗi thử nghiệm, trả lời ba câu hỏi. Nút thắt nằm ở đâu
 - [Rust cho Android](https://doc.rust-lang.org/rustc/platform-support/android.html), [Rust và JNI](https://source.android.com/docs/setup/build/rust/building-rust-modules/android-rust-patterns), [chi phí giao tiếp JNI](https://developer.android.com/ndk/guides/jni-tips)
 - [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker), [Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)
 - [Android System Tracing](https://developer.android.com/topic/performance/tracing), [Thermal API](https://developer.android.com/games/optimize/adpf/thermal)
-- [Chạy LiveKit trên máy cá nhân](https://docs.livekit.io/transport/self-hosting/local/), [cấp token bằng backend](https://docs.livekit.io/frontends/build/authentication/endpoint/)
+- [Cấp token trước khi mời người ngoài](https://docs.livekit.io/frontends/build/authentication/endpoint/), [self-host tùy chọn ở chặng 11](https://docs.livekit.io/transport/self-hosting/local/)

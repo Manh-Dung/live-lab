@@ -4,7 +4,7 @@ Tài liệu thiết kế đi kèm [lộ trình 12 chặng](ROADMAP.md). Phạm v
 
 ## 1. Quyết định chính
 
-**Dùng LiveKit làm nền tảng truyền hình và tiếng.** Giữ SDK Android và Swift làm chủ phiên thu và phát trên từng hệ điều hành. Tái sử dụng bộ xử lý video, bộ trộn âm thanh và ứng dụng xem mẫu trước khi tự xây. Mốc xác nhận đầu tiên là người xem trên Mac thấy filter thay đổi ngay trong phiên live.
+**Dùng LiveKit Cloud trong hạn mức miễn phí.** SDK Android và Swift quản lý thu phát và kết nối WebRTC. LiveKit Cloud vận hành hạ tầng truyền tải. Bản thử kín dùng dịch vụ cấp token phát triển có sẵn, không cần backend riêng. Tận dụng bộ xử lý video, bộ trộn âm thanh và ứng dụng xem mẫu. Mốc kiểm chứng filter là người xem trên Mac thấy hiệu ứng thay đổi ngay trong phiên live.
 
 **Dùng chung hành vi giữa Android và iOS.** Kotlin định nghĩa interface, Swift định nghĩa protocol có cùng ý nghĩa. Hai bên dùng chung đặc tả sự kiện, đơn vị đo, dữ liệu kiểm thử và thuật toán Rust có lợi khi dùng chung. Mã quản lý camera, texture và vòng đời thuộc từng nền tảng.
 
@@ -27,11 +27,11 @@ Số sao và ngày đẩy mã lấy từ trường stargazers_count và pushed_a
 | Dự án | Sao | Đẩy mã | Giấy phép | Quyết định |
 |---|---:|---|---|---|
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) | 38.335 | 12/2026 | Apache-2.0 | Dùng Tasks cho mặt và cơ thể. Chọn từng mô hình theo tính năng |
-| [LiveKit Server](https://github.com/livekit/livekit) | 22.877 | 12/2026 | Apache-2.0 | Dùng giao thức và SFU có sẵn. Cloud để thử, server local ở chặng 10 |
+| [LiveKit Server](https://github.com/livekit/livekit) | 22.877 | 12/2026 | Apache-2.0 | Tham khảo mã SFU. Chỉ tự chạy nếu chọn nghiên cứu self-host ở chặng 11 |
 | [Android NDK Samples](https://github.com/android/ndk-samples) | 10.543 | 09/2026 | Apache-2.0 | Tham khảo đóng gói ABI, JNI và đồ họa. Không nhập cả bộ mẫu |
 | [MediaPipe Samples](https://github.com/google-ai-edge/mediapipe-samples) | 2.934 | 12/2026 | Apache-2.0 | Đối chiếu kết quả mẫu trước khi nối vào camera LiveKit |
 | [jni-rs](https://github.com/jni-rs/jni-rs) | 1.616 | 12/2026 | Apache-2.0 | Giao tiếp Kotlin với phép thử Rust nhỏ ở chặng 4 |
-| [LiveKit Meet](https://github.com/livekit/meet) | 1.015 | 12/2026 | Apache-2.0 | Máy xem tham chiếu trên Mac. Ưu tiên chạy mẫu cục bộ với phòng riêng |
+| [LiveKit Meet](https://github.com/livekit/meet) | 1.015 | 12/2026 | Apache-2.0 | Tham khảo giao diện xem trên Mac. Ưu tiên trình xem có sẵn hỗ trợ kết nối phòng Cloud của dự án |
 | [LiveKit Swift](https://github.com/livekit/client-sdk-swift) | 465 | 12/2026 | Apache-2.0 | Dùng khi mở rộng iOS. Đối chiếu API video và âm thanh ngay khi thiết kế |
 | [LiveKit Android](https://github.com/livekit/client-sdk-android) | 374 | 12/2026 | Apache-2.0 | Chọn vì tương thích trực tiếp với server, có xử lý trước khi phát và mẫu thử |
 
@@ -125,7 +125,7 @@ Chỉ một bên mở camera và micro. Với Android, tạo track tùy chỉnh 
                     Chỉnh màu, làm đẹp, ghép AR trên GPU
                         Track đã xử lý
                             Xem trước trên máy phát
-                            Encoder WebRTC, mạng, SFU, trình duyệt Mac
+                            Encoder WebRTC của SDK, mạng, SFU của LiveKit Cloud, trình duyệt Mac
 
 Đây là đường dữ liệu mong muốn. Xác minh preview và encoder thực sự nhận khung đã xử lý trong từng SDK. Tách lớp nút bấm, chat và tim bay khỏi phần ảnh được gửi. Hiệu ứng trên cổ tay phải nằm trong hình trước khi mã hóa. Nếu SDK không chuyển preview qua cùng điểm xử lý, nối trình hiển thị vào đầu ra đã xử lý, tránh chạy shader hai lần.
 
@@ -205,7 +205,18 @@ Với hiệu ứng theo nhạc, dùng vị trí mẫu nhạc thực sự đượ
 
 ## 10. LiveKit, mạng và chi phí
 
-**Máy phát** dùng LiveKit Android. **Máy xem** dùng trình duyệt trên Mac. **SFU** nhận và chuyển tiếp các lớp media cho từng người nhận. **Dịch vụ cấp token** xác thực và quyết định quyền. Khi có nhiều khách, mỗi người gửi track riêng và client ghép bố cục. Nếu cần một bản ghi hoặc một luồng duy nhất có đầy đủ lớp giao diện, đánh giá bộ ghép và egress riêng, kể cả chi phí.
+**Đường truyền mặc định.** Điện thoại và trình duyệt Mac kết nối cùng phòng trên LiveKit Cloud. SDK đảm nhiệm báo hiệu và kết nối WebRTC. SFU của LiveKit Cloud chuyển tiếp media cho từng người nhận. Khi có nhiều khách, mỗi người gửi track riêng và ứng dụng ghép bố cục. Dịch vụ cấp token không nhận hay chuyển tiếp video.
+
+### Khi nào cần thêm dịch vụ backend
+
+| Nhu cầu | Phương án ưu tiên | Khi nào cần bổ sung |
+|---|---|---|
+| Thử kín trên thiết bị do mình kiểm soát | LiveKit Cloud, SDK và Development Token Server | Không cần viết backend, triển khai WebRTC riêng hay vận hành máy chủ |
+| Chat tạm thời, tim và quà mô phỏng | Truyền sự kiện qua LiveKit, giữ trạng thái trong phiên | Chỉ thêm cơ sở dữ liệu được quản lý khi cần lịch sử hoặc đồng bộ lâu dài |
+| Mời người ngoài hoặc kiểm thử phân quyền thật | Dùng dịch vụ xác thực được quản lý và cơ chế cấp token đáng tin cậy | Nếu chưa có dịch vụ đáp ứng, dùng hàm serverless tối thiểu kiểm tra danh tính, quyền và ký token |
+| Ghi hình, chuyển mã hoặc phát lại | Đánh giá dịch vụ có sẵn và hạn mức riêng | Chỉ bật khi có bài thử cụ thể và xác nhận không phát sinh phí |
+
+Ưu tiên dịch vụ do nhà cung cấp vận hành có gói miễn phí đáp ứng nhu cầu. Giữ cách lấy token sau hợp đồng SessionAccess để đổi từ thử kín sang xác thực thật mà không đổi đường truyền media. Khi cần tự viết logic phía máy chủ, giới hạn ở phần còn thiếu và giữ khóa ký phía máy chủ.
 
 ### Phòng thử nghiệm và phòng có người ngoài
 
@@ -220,13 +231,18 @@ Với hiệu ứng theo nhạc, dùng vị trí mẫu nhạc thực sự đượ
 2. Thử VP8 và H.264 trong cùng điều kiện nếu cả hai đầu hỗ trợ. So sánh pin, thời gian mã hóa, độ nét khi nhảy và khả năng giải mã trên Mac. Để WebRTC điều khiển MediaCodec khi khả dụng. Không mở thêm encoder ngoài cho cùng một track.
 3. Với một người xem, đo một lớp làm chuẩn nếu cấu hình cho phép. Khi có thiết bị yếu hoặc cửa sổ nhỏ, so sánh simulcast và [dynacast](https://docs.livekit.io/reference/client-sdk-android/livekit-android-sdk/io.livekit.android.room/-room/dynacast.html). Nhiều lớp có thể tăng chi phí phát. Kiểm tra thực tế lớp nào còn mã hóa khi không ai xem.
 4. Tách lỗi mạng khỏi lỗi máy. Nếu capture ổn mà mất gói và thời gian chờ tăng, ưu tiên cơ chế thích ứng WebRTC. Nếu thời gian GPU tăng ngay cả khi mạng tốt, giảm hiệu ứng. Không chạy hai bộ điều khiển bitrate độc lập.
-5. Khi thử [LiveKit local](https://docs.livekit.io/transport/self-hosting/local/) trên Mac, dùng mạng riêng, không mở dịch vụ phát triển ra Internet. Ghi rõ cấu hình TLS, kết nối tín hiệu và đường ICE được chọn. Kết nối phòng thành công chưa bảo đảm media đi được khi UDP bị chặn hoặc cần TURN.
+5. Khi vào phòng Cloud được nhưng chưa có hình, kiểm tra trạng thái phát và nhận track, đường ICE được chọn và lưu lượng thực nhận. Ghi lại trường hợp UDP bị chặn hoặc phải dùng TURN trước khi thay đổi cấu hình.
 
 ### Dự toán trước buổi dài
 
 Theo dõi riêng phút tham gia và GB gửi ra theo [hạn mức LiveKit Cloud](https://docs.livekit.io/deploy/admin/quotas-and-limits/). Một host và một viewer cùng ở trong phòng 30 phút dùng khoảng 60 phút tham gia. Với một viewer nhận tổng cộng 2 Mbit/s liên tục trong 1.800 giây, tải media danh nghĩa khoảng 0,45 GB theo hệ thập phân. Thực tế còn phụ thuộc lớp chất lượng, overhead và truyền lại. Kiểm tra bảng sử dụng sau buổi đầu. Ghi hình, egress và chuyển mã có hạn mức riêng. Chưa bật mặc định.
 
-Ở chặng 11, nếu phần lớn khán giả chỉ xem, dùng OBS hoặc FFmpeg để thử RTMP hay SRT ở đầu vào và HLS ở đầu ra trên mạng riêng. So sánh độ trễ, chi phí chuyển mã, băng thông và nhu cầu CDN. Vẫn giữ RTC cho các khách cần đối thoại trực tiếp.
+Ngân sách nghiên cứu là 0 đồng. Đối chiếu dự toán với hạn mức còn lại của từng dịch vụ trước khi thử. Nếu không đủ, giảm số người xem, rút ngắn phiên hoặc đợi hạn mức mới. Không tự nâng gói hoặc tự chuyển sang vận hành máy chủ.
+
+### Nghiên cứu hạ tầng tùy chọn ở chặng 11
+
+- Chỉ khi chọn bài self-host mới thử [chạy LiveKit Server trên Mac](https://docs.livekit.io/transport/self-hosting/local/) trong mạng riêng. Không mở dịch vụ phát triển ra Internet. So sánh với Cloud trên cùng thiết bị và cấu hình. Có thể bỏ qua hoàn toàn bài này.
+- Nếu phần lớn khán giả chỉ xem, đánh giá dịch vụ phát HLS có sẵn theo độ trễ, chi phí chuyển mã và băng thông. Giữ RTC cho khách cần đối thoại trực tiếp.
 
 ## 11. Đo hiệu năng và xử lý khi quá tải
 
@@ -284,8 +300,9 @@ Những hàng dưới đây là giả thuyết kiểm thử. Ví dụ [báo cáo
 | 3 | Đo B và C với một track. Xác định đường texture và chủ sở hữu | Chứng minh filter lên được máy xem và không giữ frame nguồn |
 | 4 | Lọc cổ tay bằng Kotlin và Rust, tính cả JNI | Có kết quả đối chiếu trước khi chuyển thêm thuật toán |
 | 5–6 | Chạy mẫu MediaPipe. Thử GPUPixel và một shader riêng trên cùng dữ liệu | Giấy phép, nhiệt, độ trễ và quyền sở hữu buffer đều đạt |
-| 7–8 | Dùng mixer sẵn có, mô phỏng quà, kiểm tra quyền phía server | Có lý do đo được mới viết mixer mới hoặc thay nguồn thu |
+| 7–8 | Dùng mixer sẵn có, mô phỏng quà trong phòng kín | Kiểm tra hình, tiếng và tương tác. Kiểm chứng phân quyền thật trước khi mời người ngoài |
 | 9 | Đo 30 phút rồi nâng thời lượng có kiểm soát | Qua bài thử nhiệt, vòng đời và mạng mới thử 1080p hoặc 60 FPS |
-| 10–11 | So sánh local và Cloud, xem xét Swift, Metal, wgpu hoặc HLS | Có thiết bị, tải thực hoặc nhu cầu tính năng cụ thể |
+| 10 | Đối chiếu thống kê WebRTC với mức sử dụng LiveKit Cloud | Dự toán được buổi thử tiếp theo trong hạn mức miễn phí |
+| 11 (tùy chọn) | Xem xét Swift, Metal, wgpu, HLS hoặc self-host | Chỉ thực hiện nhánh có mục tiêu nghiên cứu cụ thể |
 
 Mỗi quyết định thay thư viện cần ghi vấn đề đã đo, phiên bản đã thử, số liệu trước và sau, lý do chọn, tác động giấy phép và cách quay lại cấu hình đã ổn định. Mốc đầu tiên chỉ cần SDK Android, một màn hình Compose, phòng thử và máy xem. Rust, AI và shader được đưa vào đúng lượt để phân biệt chi phí của từng phần.
