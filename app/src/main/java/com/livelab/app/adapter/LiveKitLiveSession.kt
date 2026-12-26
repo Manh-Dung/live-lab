@@ -184,6 +184,26 @@ class LiveKitLiveSession(
         audioTrack?.enabled = !muted
     }
 
+    override suspend fun reconcileAfterReconnect(
+        sessionId: Long,
+        micMuted: Boolean,
+    ): Result<Unit> = runCatching {
+        check(activeSessionId == sessionId) { "Stale session" }
+        val currentRoom = checkNotNull(room) { "No active room" }
+        val localVideo = checkNotNull(videoTrack) { "Missing video track" }
+        val localAudio = checkNotNull(audioTrack) { "Missing audio track" }
+
+        val videoPubs = currentRoom.localParticipant.videoTrackPublications
+        val audioPubs = currentRoom.localParticipant.audioTrackPublications
+        val hasVideo = videoPubs.any { it.second === localVideo }
+        val hasAudio = audioPubs.any { it.second === localAudio }
+        check(hasVideo && hasAudio) {
+            "Track mismatch after reconnect (video=$hasVideo, audio=$hasAudio)"
+        }
+        // Re-apply caller mute choice after SDK reconnect so audio state cannot drift.
+        localAudio.enabled = !micMuted
+    }
+
     override suspend fun sendInteraction(
         sessionId: Long,
         interaction: RoomInteraction,

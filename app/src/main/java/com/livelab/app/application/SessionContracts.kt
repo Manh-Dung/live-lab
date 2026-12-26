@@ -70,5 +70,10 @@ interface LiveSession {
         muted: Boolean,
     )
 
+    suspend fun reconcileAfterReconnect(
+        sessionId: Long,
+        micMuted: Boolean,
+    ): Result<Unit> = Result.success(Unit)
+
     suspend fun stop()
 }

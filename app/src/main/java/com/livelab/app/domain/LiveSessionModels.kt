@@ -71,6 +71,7 @@ data class SessionState(
     val cameraFacing: CameraFacing = CameraFacing.FRONT,
     val isMicMuted: Boolean = false,
     val hasPermissions: Boolean = false,
+    val permissionsPermanentlyDenied: Boolean = false,
     val effectConfig: EffectConfig = EffectConfig(),
     val frameInfo: FrameDebugInfo? = null,
     val interactionState: InteractionState = InteractionState(),

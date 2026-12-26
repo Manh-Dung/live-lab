@@ -30,9 +30,9 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     val previewTrack: StateFlow<LocalVideoTrack?> = liveSession.previewTrack
     val activeRoom: StateFlow<Room?> = liveSession.activeRoom
 
-    fun refreshPermissions() {
+    fun refreshPermissions(permanentlyDenied: Boolean? = null) {
         viewModelScope.launch {
-            coordinator.refreshPermissions()
+            coordinator.refreshPermissions(permanentlyDenied)
         }
     }
 

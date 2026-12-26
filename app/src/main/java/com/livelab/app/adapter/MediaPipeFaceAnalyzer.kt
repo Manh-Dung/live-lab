@@ -128,6 +128,11 @@ class MediaPipeFaceAnalyzer(
 
         val submittedRealtimeNs = SystemClock.elapsedRealtimeNanos()
         val worker = ensureExecutor()
+        if (worker == null) {
+            bitmap.recycle()
+            busy.set(false)
+            return
+        }
         try {
             worker.execute {
                 try {
@@ -150,11 +155,15 @@ class MediaPipeFaceAnalyzer(
     }
 
     fun release() {
-        released = true
-        activeSessionId = 0L
-        latestSnapshotRef.set(null)
-        val exec = executor
-        executor = null
+        val exec: ExecutorService?
+        synchronized(this) {
+            released = true
+            enabled = false
+            activeSessionId = 0L
+            latestSnapshotRef.set(null)
+            exec = executor
+            executor = null
+        }
         if (exec != null) {
             exec.execute {
                 try {
@@ -173,9 +182,11 @@ class MediaPipeFaceAnalyzer(
         }
     }
 
-    private fun ensureExecutor(): ExecutorService {
+    private fun ensureExecutor(): ExecutorService? {
+        if (released) return null
         executor?.let { return it }
         synchronized(this) {
+            if (released) return null
             executor?.let { return it }
             val created = Executors.newSingleThreadExecutor { runnable ->
                 Thread(runnable, "livelab-face-ai").apply { isDaemon = true }

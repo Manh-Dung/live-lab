@@ -62,10 +62,18 @@ class LiveSessionCoordinator(
 
     private var starting: Job? = null
 
-    suspend fun refreshPermissions() {
+    suspend fun refreshPermissions(permanentlyDenied: Boolean? = null) {
         val revokedId = mutex.withLock {
             val granted = access.hasMediaPermissions()
-            _state.value = _state.value.copy(hasPermissions = granted)
+            val deniedFlag = when {
+                granted -> false
+                permanentlyDenied != null -> permanentlyDenied
+                else -> _state.value.permissionsPermanentlyDenied
+            }
+            _state.value = _state.value.copy(
+                hasPermissions = granted,
+                permissionsPermanentlyDenied = deniedFlag,
+            )
             activeSessionId.takeIf { !granted && it != 0L }
         }
         if (revokedId != null) {
@@ -276,13 +284,33 @@ class LiveSessionCoordinator(
             endSession(event.reason, null, event.sessionId)
             return
         }
-        mutex.withLock {
+        val shouldReconcileMicMuted = mutex.withLock {
             if (activeSessionId == 0L || event.sessionId != activeSessionId) return
             val current = _state.value
             if (event is SessionEvent.Reconnecting && current.phase == SessionPhase.LIVE) {
                 _state.value = current.copy(phase = SessionPhase.RECONNECTING)
+                null
             } else if (event is SessionEvent.Reconnected && current.phase == SessionPhase.RECONNECTING) {
-                _state.value = current.copy(phase = SessionPhase.LIVE, error = null)
+                current.isMicMuted
+            } else {
+                null
+            }
+        }
+        if (shouldReconcileMicMuted != null) {
+            val reconciled = liveSession.reconcileAfterReconnect(event.sessionId, shouldReconcileMicMuted)
+            val failed = mutex.withLock {
+                if (activeSessionId != event.sessionId || _state.value.phase != SessionPhase.RECONNECTING) {
+                    return
+                }
+                if (reconciled.isSuccess) {
+                    _state.value = _state.value.copy(phase = SessionPhase.LIVE, error = null)
+                    false
+                } else {
+                    true
+                }
+            }
+            if (failed) {
+                endSession("reconnect_reconcile_failed", SessionError.PUBLISH_FAILED, event.sessionId)
             }
         }
     }

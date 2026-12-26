@@ -55,6 +55,7 @@ fun LiveLabScreen(
     activeRoom: Room?,
     previewTrack: LocalVideoTrack?,
     onRequestPermissions: () -> Unit,
+    onOpenSettings: () -> Unit,
     onStartPreview: () -> Unit,
     onJoinRoom: (String, String) -> Unit,
     onLeaveOrStop: () -> Unit,
@@ -141,10 +142,18 @@ fun LiveLabScreen(
 
                 if (!state.hasPermissions) {
                     Button(
-                        onClick = onRequestPermissions,
+                        onClick = if (state.permissionsPermanentlyDenied) onOpenSettings else onRequestPermissions,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(R.string.action_grant_permissions))
+                        Text(
+                            stringResource(
+                                if (state.permissionsPermanentlyDenied) {
+                                    R.string.action_open_settings
+                                } else {
+                                    R.string.action_grant_permissions
+                                },
+                            ),
+                        )
                     }
                 } else {
                     Row(

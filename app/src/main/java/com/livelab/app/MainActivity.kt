@@ -1,7 +1,10 @@
 package com.livelab.app
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,8 +27,11 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        viewModel.refreshPermissions()
+    ) { results ->
+        val denied = results.filterValues { granted -> !granted }.keys
+        val permanentlyDenied = denied.isNotEmpty() &&
+            denied.any { perm -> !shouldShowRequestPermissionRationale(perm) }
+        viewModel.refreshPermissions(permanentlyDenied = permanentlyDenied)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     activeRoom = activeRoom,
                     previewTrack = previewTrack,
                     onRequestPermissions = ::requestMediaPermissions,
+                    onOpenSettings = ::openAppSettings,
                     onStartPreview = viewModel::startPreview,
                     onJoinRoom = viewModel::joinRoom,
                     onLeaveOrStop = viewModel::leaveOrStop,
@@ -91,6 +98,13 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.RECORD_AUDIO,
             ),
         )
+    }
+
+    private fun openAppSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
+        startActivity(intent)
     }
 
     companion object {
