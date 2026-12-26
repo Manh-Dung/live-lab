@@ -404,6 +404,14 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - **Đạt khi** đếm đủ 20 lần chạm cục bộ, tối đa bốn đợt gửi trong một giây với cửa sổ 250 ms cố định. Gói trùng không tăng điểm trong cửa sổ chống trùng. Danh sách tối đa sáu tin, tự hết hạn sau 30 giây ngay cả khi phòng im lặng. Tin lỗi có thể thử lại. Ghi số gói bỏ và chi phí cập nhật UI.
 - Xác minh nhận topic tùy chỉnh bằng hai client tương thích ở 10E. Chỉ kiểm thử luật cục bộ chưa đủ nghiệm thu truyền tin.
 
+**Tiến độ mã nguồn 27/12/2026 (chưa commit):**
+- Hợp đồng gói `v=1` (`InteractionModels.kt`, `LiveKitLiveSession.kt`): `sender` lấy từ `event.participant?.identity?.value` (bỏ gói nếu thiếu, không tin trường tự khai), gắn `sessionId` cục bộ và `SystemClock.elapsedRealtime()` tại listener, kiểm tra biên `count` (`1..50`) và `text` (`<= 120`).
+- Chống trùng theo bộ `(sessionId, sender, id)` với cửa sổ FIFO `256` ID; theo dõi riêng `droppedDuplicates`, `droppedInvalid`, `droppedOverflow` và cờ `hasReconnectGap` sau khi nối lại.
+- Điều phối (`LiveSessionCoordinator.kt`): tiêm đồng hồ đơn điệu (`clockMs`); cộng dồn thả tim cục bộ và gom gửi tối đa 4 đợt/giây theo cửa sổ cố định `250 ms`; gom cập nhật chat đến theo lô `100 ms` với hàng đợi hữu hạn `64` tin; lập lịch tự hết hạn `30 s` ngay cả khi phòng im lặng; hủy toàn bộ job chờ khi rời phòng.
+- Giao nhận chat (`LiveLabScreen.kt`, `strings.xml`): hiển thị `Đang gửi` và nút `Thử lại` khi gửi lỗi, dùng lại cùng `id`.
+- Kiểm thử bằng đồng hồ giả (`InteractionModelsTest`, `LiveSessionCoordinatorTest`): đạt **`50/50`** unit test (4 test mới cho 20 lần thả tim/giây, bão 100 tin chat + hết hạn im lặng + gói phiên cũ, lỗi gửi chat + thử lại cùng ID, và chống trùng theo `(sessionId, sender, id)` + bỏ gói sai). `lintDebug` `0` lỗi / `8` cảnh báo, `assembleDebug` đạt.
+- Chưa làm trong 10D: xác minh nhận topic `livelab-interaction` giữa hai client tương thích (thuộc chặng 10E), đo chi phí recomposition Compose khi bão chat trên máy thật.
+
 ### Chặng 10E. Viewer native và vai trò (P1)
 
 - Thêm màn hình xem chỉ nhận, hiển thị trạng thái host và danh sách người tham gia. Phân biệt quyền xem, gửi dữ liệu, phát và điều hành.
