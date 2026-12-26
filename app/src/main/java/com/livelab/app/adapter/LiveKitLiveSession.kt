@@ -1,8 +1,11 @@
 package com.livelab.app.adapter
 
 import android.content.Context
+import com.livelab.app.application.EffectControl
 import com.livelab.app.application.LiveSession
 import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.EffectConfig
+import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
 import io.livekit.android.LiveKit
@@ -28,10 +31,21 @@ import kotlinx.coroutines.launch
 class LiveKitLiveSession(
     private val context: Context,
     private val scope: CoroutineScope,
-) : LiveSession {
+) : LiveSession, EffectControl {
 
     private val _events = MutableSharedFlow<SessionEvent>(extraBufferCapacity = 16)
     override val events: Flow<SessionEvent> = _events.asSharedFlow()
+
+    private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
+    override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo.asStateFlow()
+
+    private val videoProcessor = GpuGrayscaleVideoProcessor { info ->
+        _frameInfo.value = info
+    }
+
+    override fun applyEffect(config: EffectConfig) {
+        videoProcessor.applyEffect(config)
+    }
 
     private val _previewTrack = MutableStateFlow<LocalVideoTrack?>(null)
     val previewTrack: StateFlow<LocalVideoTrack?> = _previewTrack.asStateFlow()
@@ -63,9 +77,10 @@ class LiveKitLiveSession(
                     width = CAPTURE_WIDTH,
                     height = CAPTURE_HEIGHT,
                     maxFps = CAPTURE_FPS,
-                    adaptOutputToDimensions = true,
+                    adaptOutputToDimensions = false,
                 ),
             ),
+            videoProcessor = videoProcessor,
         )
         track.startCapture()
         videoTrack = track
@@ -95,9 +110,10 @@ class LiveKitLiveSession(
                             width = CAPTURE_WIDTH,
                             height = CAPTURE_HEIGHT,
                             maxFps = CAPTURE_FPS,
-                            adaptOutputToDimensions = true,
+                            adaptOutputToDimensions = false,
                         ),
                     ),
+                    videoProcessor = videoProcessor,
                 )
                 track.startCapture()
                 videoTrack = track
@@ -176,10 +192,12 @@ class LiveKitLiveSession(
         }
 
         runQuietly { localVideo?.stopCapture() }
+        runQuietly { videoProcessor.release() }
         runQuietly { localVideo?.dispose() }
         runQuietly { localAudio?.dispose() }
         runQuietly { currentRoom?.disconnect() }
         runQuietly { currentRoom?.release() }
+        _frameInfo.value = null
     }
 
     private fun ensureRoom(sessionId: Long): Room {
@@ -237,8 +255,8 @@ class LiveKitLiveSession(
     companion object {
         const val CAMERA_TRACK_NAME = "livelab-camera"
         const val MIC_TRACK_NAME = "livelab-mic"
-        const val CAPTURE_WIDTH = 720
-        const val CAPTURE_HEIGHT = 1280
+        const val CAPTURE_WIDTH = 1280
+        const val CAPTURE_HEIGHT = 720
         const val CAPTURE_FPS = 30
     }
 }

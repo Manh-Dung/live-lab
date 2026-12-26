@@ -40,6 +40,20 @@ data class SessionCredentials(
     val token: String,
 )
 
+data class EffectConfig(
+    val grayscaleIntensity: Float = 0f,
+) {
+    val clampedIntensity: Float
+        get() = grayscaleIntensity.coerceIn(0f, 1f)
+}
+
+data class FrameDebugInfo(
+    val width: Int,
+    val height: Int,
+    val rotation: Int,
+    val bufferType: String,
+)
+
 data class SessionState(
     val sessionId: Long = 0L,
     val sourceGeneration: Long = 0L,
@@ -47,6 +61,8 @@ data class SessionState(
     val cameraFacing: CameraFacing = CameraFacing.FRONT,
     val isMicMuted: Boolean = false,
     val hasPermissions: Boolean = false,
+    val effectConfig: EffectConfig = EffectConfig(),
+    val frameInfo: FrameDebugInfo? = null,
     val statusDetail: String? = null,
     val error: SessionError? = null,
 ) {

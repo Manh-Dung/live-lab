@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     onLeaveOrStop = viewModel::leaveOrStop,
                     onSwitchCamera = viewModel::switchCamera,
                     onToggleMicMute = viewModel::toggleMicMute,
+                    onGrayscaleChange = viewModel::setGrayscaleIntensity,
                 )
             }
         }

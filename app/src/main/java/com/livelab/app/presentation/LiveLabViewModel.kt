@@ -21,6 +21,7 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     private val coordinator = LiveSessionCoordinator(
         access = access,
         liveSession = liveSession,
+        effectControl = liveSession,
         scope = viewModelScope,
     )
 
@@ -62,6 +63,10 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             coordinator.toggleMicMute()
         }
+    }
+
+    fun setGrayscaleIntensity(intensity: Float) {
+        coordinator.setGrayscaleIntensity(intensity)
     }
 
     fun onAppBackgrounded() {

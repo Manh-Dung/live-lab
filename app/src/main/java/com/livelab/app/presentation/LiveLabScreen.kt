@@ -20,9 +20,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ fun LiveLabScreen(
     onLeaveOrStop: () -> Unit,
     onSwitchCamera: () -> Unit,
     onToggleMicMute: () -> Unit,
+    onGrayscaleChange: (Float) -> Unit,
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
     val tokenState = rememberTextFieldState()
@@ -197,6 +201,28 @@ fun LiveLabScreen(
                             )
                         }
                     }
+
+                    val grayscaleSliderState = remember {
+                        SliderState(value = state.effectConfig.clampedIntensity)
+                    }
+                    LaunchedEffect(state.effectConfig.clampedIntensity) {
+                        if (grayscaleSliderState.value != state.effectConfig.clampedIntensity) {
+                            grayscaleSliderState.value = state.effectConfig.clampedIntensity
+                        }
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.label_grayscale_intensity,
+                            (state.effectConfig.clampedIntensity * 100).toInt(),
+                        ),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        state = grayscaleSliderState,
+                        onValueChange = onGrayscaleChange,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
             }
@@ -247,6 +273,19 @@ private fun StatusBanner(state: SessionState) {
                 color = Color(0xFFE5EAF0),
                 style = MaterialTheme.typography.bodySmall,
             )
+            state.frameInfo?.let { info ->
+                Text(
+                    text = stringResource(
+                        R.string.label_frame_info,
+                        info.width,
+                        info.height,
+                        info.rotation,
+                        info.bufferType,
+                    ),
+                    color = Color(0xFFB8C0CC),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

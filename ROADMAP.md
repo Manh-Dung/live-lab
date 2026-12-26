@@ -113,6 +113,14 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** Mac thấy thay đổi màu cùng lúc với thao tác của host sau độ trễ truyền, không phải phát lại track mỗi lần chỉnh. Nếu chỉ bản xem trước đổi màu, quay lại kiểm tra điểm ghép hiệu ứng trước bộ mã hóa.
 
+**Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse` + LiveKit Meet trên Mac)**
+- Đã gắn `GpuGrayscaleVideoProcessor` (tái dùng `GlShader`, `GlTextureFrameBuffer`, `TextureBufferImpl`, `YuvConverter` của WebRTC, không đọc ngược CPU). Khi `0%` chuyển nguyên khung hình (passthrough); khi `> 0%` chạy shader luminance cho cả `OES` và `RGB`.
+- Nguyên nhân gốc độ phân giải trước đó bị thấp: khi truyền dọc `720 × 1280` kèm `adaptOutputToDimensions = true`, frame thực đến `VideoProcessor` chỉ là `338 × 600` (`rot = 270°`, `OES`). Đổi sang `1280 × 720` ngang với `adaptOutputToDimensions = false` (và `simulcast = false`):
+  - Log `LiveLabFrame`: `Frame 1280x720 rot=270 type=OES grayscale=0.9485219` (đầu phiên `640x360` rồi tự lên `1280x720`).
+  - WebRTC `inbound-rtp` phía Mac (`1920 × 1080`, tắt mic 2 đầu): **`720 × 1280` dọc @ `30 FPS`**, `video/VP8`, `rtt 64 ms`, `jitter 6 ms`, `0` mất gói, `2` dropped / `1,340` frames, `avail ~4.03 Mbit/s`.
+- Xác nhận hình ảnh trên Mac: `0%` đủ màu, ~`94%` đen trắng rõ nét ngay trong phiên mà không cần phát lại track.
+- Chưa chạy: so sánh định lượng 3 lượt (không processor / passthrough / bật shader) với tương phản & LUT màu, và bài thử đổi camera liên tục trong lúc bật shader.
+
 ## Chặng 4. Rust thực hiện một tác vụ có thể đo
 
 **Học** ownership, borrowing, slice, cấp phát, luồng, ABI, JNI và cách phân định quyền sở hữu dữ liệu giữa Kotlin và Rust.

@@ -1,9 +1,15 @@
 package com.livelab.app.application
 
 import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.EffectConfig
+import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
 import kotlinx.coroutines.flow.Flow
+
+fun interface EffectControl {
+    fun applyEffect(config: EffectConfig)
+}
 
 interface SessionAccess {
     fun hasMediaPermissions(): Boolean
@@ -15,6 +21,7 @@ interface SessionAccess {
 
 interface LiveSession {
     val events: Flow<SessionEvent>
+    val frameInfo: Flow<FrameDebugInfo?>
 
     suspend fun startPreview(
         sessionId: Long,

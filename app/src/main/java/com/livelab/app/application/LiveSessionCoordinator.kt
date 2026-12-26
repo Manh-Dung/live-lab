@@ -1,5 +1,6 @@
 package com.livelab.app.application
 
+import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
@@ -15,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 class LiveSessionCoordinator(
     private val access: SessionAccess,
     private val liveSession: LiveSession,
+    private val effectControl: EffectControl = EffectControl { },
     scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
@@ -30,6 +32,11 @@ class LiveSessionCoordinator(
         scope.launch {
             liveSession.events.collect { event ->
                 handleExternalEvent(event)
+            }
+        }
+        scope.launch {
+            liveSession.frameInfo.collect { info ->
+                _state.value = _state.value.copy(frameInfo = info)
             }
         }
     }
@@ -232,6 +239,12 @@ class LiveSessionCoordinator(
             )
         }
         _state.value = current.copy(isMicMuted = nextMuted)
+    }
+
+    fun setGrayscaleIntensity(intensity: Float) {
+        val config = EffectConfig(grayscaleIntensity = intensity.coerceIn(0f, 1f))
+        _state.value = _state.value.copy(effectConfig = config)
+        effectControl.applyEffect(config)
     }
 
     suspend fun stop(
