@@ -9,6 +9,7 @@ import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.VideoTrackPublishOptions
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
@@ -62,6 +63,7 @@ class LiveKitLiveSession(
                     width = CAPTURE_WIDTH,
                     height = CAPTURE_HEIGHT,
                     maxFps = CAPTURE_FPS,
+                    adaptOutputToDimensions = true,
                 ),
             ),
         )
@@ -93,6 +95,7 @@ class LiveKitLiveSession(
                             width = CAPTURE_WIDTH,
                             height = CAPTURE_HEIGHT,
                             maxFps = CAPTURE_FPS,
+                            adaptOutputToDimensions = true,
                         ),
                     ),
                 )
@@ -107,7 +110,10 @@ class LiveKitLiveSession(
             )
 
             val existingVideo = checkNotNull(videoTrack) { "Video track missing" }
-            currentRoom.localParticipant.publishVideoTrack(existingVideo)
+            currentRoom.localParticipant.publishVideoTrack(
+                existingVideo,
+                options = VideoTrackPublishOptions(simulcast = false),
+            )
 
             val localAudio = currentRoom.localParticipant.createAudioTrack(name = MIC_TRACK_NAME)
             localAudio.enabled = !micMuted

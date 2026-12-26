@@ -98,9 +98,9 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 | Lượt A | Độ phân giải / FPS nhận | Codec thực dùng | Bitrate / jitter / mất gói | Độ trễ trung vị / max (ms) | Nhiệt / RAM / ghi chú |
 |---|---|---|---|---|---|
-| A1 | | | | | |
-| A2 | | | | | |
-| A3 | | | | | |
+| A1 (26/12/2026, debug `38bedc4`, mute mic 2 đầu) | `588 × 331` (yêu cầu `720 × 1280`) / `29.76 FPS` (tb 5 s, `0` dropped) | `video/VP8` (`libvpx` decoder) | `1,301.7 kbps` / `jitter 5 ms` / `0` mất gói (`2,052` gói), RTT `63–65 ms` (`srflx` UDP) | Chưa đo đồng hồ (cần ≥ 10 mẫu thủ công) | Pin `82%` (không sạc), `28.4 °C`, `Thermal Status: 0`, PSS `~212 MiB` |
+| A2 (26/12/2026, debug + `FLAG_KEEP_SCREEN_ON`, `1920 × 1080`, 30 s, mute mic 2 đầu) | `588 × 331` (không tăng sau 30 s) / `29.87–29.99 FPS` (`0` dropped) | `video/VP8` | `1,297.2–1,297.3 kbps` / `jitter 7–8 ms` / `0` mất gói, RTT `53–55 ms`, avail `~2.05 Mbit/s` | Chưa đo đồng hồ | Pin `81%` (không sạc), `28.0 °C`, `Thermal Status: 0`, giữ màn hình sáng ổn định đủ 30 s |
+| A3 (26/12/2026, `simulcast = false`, `adaptOutputToDimensions = true`, `1920 × 1080`, mute mic 2 đầu) | `600 × 338` / `30.08 FPS` (`0` dropped) | `video/VP8` | `1,685.3 kbps` (+30%) / `jitter 6 ms` / `0` mất gói, RTT `66–67 ms`, avail `~2.66 Mbit/s` | Chưa đo đồng hồ | Xác định cần log `buffer.width × height` / `rotation` trong `VideoProcessor` ở chặng 3 |
 
 ## Chặng 3. Filter GPU đầu tiên mà người xem nhìn thấy
 
