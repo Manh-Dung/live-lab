@@ -6,11 +6,13 @@ import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.MessageDelivery
+import com.livelab.app.domain.ParticipantSummary
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
 import com.livelab.app.domain.SessionPhase
+import com.livelab.app.domain.SessionRole
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
@@ -233,6 +235,7 @@ class LiveSessionCoordinatorTest {
             assertEquals(failure != "video", audioOpened)
             assertEquals(SessionPhase.ERROR, coordinator.state.value.phase)
             assertEquals(SessionError.PUBLISH_FAILED, coordinator.state.value.error)
+            live.emitParticipants(emptyList())
             coordinator.stop()
             assertEquals(1, live.stopCalls)
         }
@@ -260,6 +263,7 @@ class LiveSessionCoordinatorTest {
             val coordinator = LiveSessionCoordinator(FakeSessionAccess(true), live, scope = backgroundScope)
             val join = launch { coordinator.joinRoom("wss://test", "one") }
             runCurrent()
+            live.emitParticipants(emptyList())
             coordinator.stop()
             gate.complete(Unit)
             join.join()
@@ -281,7 +285,9 @@ class LiveSessionCoordinatorTest {
             live.disconnect(coordinator.state.value.sessionId - 1)
             runCurrent()
             assertEquals(SessionPhase.LIVE, coordinator.state.value.phase)
+            live.emitParticipants(emptyList())
             coordinator.stop()
+            live.emitParticipants(emptyList())
             coordinator.stop()
         }
         assertEquals(5, live.stopCalls)
@@ -450,6 +456,40 @@ class LiveSessionCoordinatorTest {
         assertEquals(live.sentInteractions[0].id, live.sentInteractions[1].id)
     }
 
+    @Test
+    fun viewerRole_joinsWithoutPermissionsAndHandlesFiveRejoins() = runTest {
+        val access = FakeSessionAccess(granted = false)
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(access, live, scope = backgroundScope)
+        runCurrent()
+        coordinator.setRole(SessionRole.VIEWER)
+        assertFalse(coordinator.state.value.capabilities.canPublish)
+        assertTrue(coordinator.state.value.capabilities.canSubscribe)
+
+        repeat(5) {
+            coordinator.joinRoom("wss://test", "viewer-token")
+            runCurrent()
+            assertEquals(SessionPhase.LIVE, coordinator.state.value.phase)
+            coordinator.startPreview()
+            coordinator.switchCamera()
+            live.emitParticipants(
+                listOf(ParticipantSummary("host-1", isHost = true, hasVideo = true, hasAudio = true)),
+            )
+            runCurrent()
+            assertTrue(coordinator.state.value.hostConnected)
+            assertEquals(1, coordinator.state.value.participants.size)
+            live.emitParticipants(emptyList())
+            coordinator.stop()
+            runCurrent()
+            assertFalse(coordinator.state.value.hostConnected)
+            assertTrue(coordinator.state.value.participants.isEmpty())
+        }
+        assertEquals(5, live.viewerConnectCalls)
+        assertEquals(0, live.connectCalls)
+        assertEquals(0, live.startPreviewCalls)
+        assertEquals(5, live.stopCalls)
+    }
+
     private class FakeSessionAccess(
         var granted: Boolean,
         private val pendingCredentials: CompletableDeferred<Result<SessionCredentials>>? = null,
@@ -484,6 +524,23 @@ class LiveSessionCoordinatorTest {
 
         suspend fun emitInteraction(interaction: RoomInteraction) {
             _interactions.emit(interaction)
+        }
+
+        private val _participants = MutableStateFlow<List<ParticipantSummary>>(emptyList())
+        override val participants: Flow<List<ParticipantSummary>> = _participants
+
+        fun emitParticipants(list: List<ParticipantSummary>) {
+            _participants.value = list
+        }
+
+        var viewerConnectCalls = 0
+
+        override suspend fun connectAsViewer(
+            sessionId: Long,
+            credentials: SessionCredentials,
+        ): Result<Unit> {
+            viewerConnectCalls += 1
+            return Result.success(Unit)
         }
 
         var sendInteractionResult = Result.success(Unit)
