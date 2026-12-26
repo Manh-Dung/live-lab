@@ -4,6 +4,9 @@ import com.livelab.app.adapter.publishRequiredTracks
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.InteractionKind
+import com.livelab.app.domain.MessageDelivery
+import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionEvent
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -357,6 +361,95 @@ class LiveSessionCoordinatorTest {
         assertTrue(live.reconcileCalls.isEmpty())
     }
 
+    @Test
+    fun twentyHeartTapsInOneSecond_countsLocallyAndSendsAtMostFourBatches() = runTest {
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(
+            access = FakeSessionAccess(true),
+            liveSession = live,
+            scope = backgroundScope,
+            clockMs = { testScheduler.currentTime },
+        )
+        runCurrent()
+        coordinator.joinRoom("wss://test", "one")
+        runCurrent()
+
+        repeat(20) {
+            coordinator.sendHeart()
+            advanceTimeBy(50L)
+            runCurrent()
+        }
+        advanceTimeBy(300L)
+        runCurrent()
+
+        assertEquals(20, coordinator.state.value.interactionState.heartCount)
+        assertTrue("Expected <= 4 heart batches, got ${live.sentInteractions.size}", live.sentInteractions.size <= 4)
+        assertEquals(20, live.sentInteractions.sumOf { it.count })
+    }
+
+    @Test
+    fun incomingChatFlood_capsQueueExpiresSilentlyAndIgnoresStaleSession() = runTest {
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(
+            access = FakeSessionAccess(true),
+            liveSession = live,
+            scope = backgroundScope,
+            clockMs = { testScheduler.currentTime },
+        )
+        runCurrent()
+        coordinator.joinRoom("wss://test", "one")
+        val sid = coordinator.state.value.sessionId
+        runCurrent()
+
+        repeat(100) { idx ->
+            live.emitInteraction(
+                RoomInteraction("c-$idx", InteractionKind.CHAT, "viewer", "msg $idx", testScheduler.currentTime, sid),
+            )
+        }
+        live.emitInteraction(
+            RoomInteraction("old-1", InteractionKind.CHAT, "viewer", "stale", testScheduler.currentTime, sid - 1),
+        )
+        runCurrent()
+        advanceTimeBy(120L)
+        runCurrent()
+
+        val stateAfterBurst = coordinator.state.value.interactionState
+        assertEquals(6, stateAfterBurst.messages.size)
+        assertTrue(stateAfterBurst.droppedOverflow > 0)
+
+        advanceTimeBy(30_100L)
+        runCurrent()
+        assertTrue(coordinator.state.value.interactionState.messages.isEmpty())
+    }
+
+    @Test
+    fun failedChat_marksFailedAndRetriesWithSameId() = runTest {
+        val live = FakeLiveSession()
+        live.sendInteractionResult = Result.failure(IllegalStateException("network down"))
+        val coordinator = LiveSessionCoordinator(
+            access = FakeSessionAccess(true),
+            liveSession = live,
+            scope = backgroundScope,
+            clockMs = { testScheduler.currentTime },
+        )
+        runCurrent()
+        coordinator.joinRoom("wss://test", "one")
+        runCurrent()
+
+        assertTrue(coordinator.sendChat("hello 10d"))
+        val failedMsg = coordinator.state.value.interactionState.messages.single()
+        assertEquals(MessageDelivery.FAILED, failedMsg.delivery)
+
+        live.sendInteractionResult = Result.success(Unit)
+        advanceTimeBy(600L)
+        assertTrue(coordinator.sendChat(failedMsg.text, retryId = failedMsg.id))
+        val retriedMsg = coordinator.state.value.interactionState.messages.single()
+        assertEquals(MessageDelivery.SENT, retriedMsg.delivery)
+        assertEquals(failedMsg.id, retriedMsg.id)
+        assertEquals(2, live.sentInteractions.size)
+        assertEquals(live.sentInteractions[0].id, live.sentInteractions[1].id)
+    }
+
     private class FakeSessionAccess(
         var granted: Boolean,
         private val pendingCredentials: CompletableDeferred<Result<SessionCredentials>>? = null,
@@ -384,6 +477,24 @@ class LiveSessionCoordinatorTest {
 
         suspend fun emit(event: SessionEvent) {
             _events.emit(event)
+        }
+
+        private val _interactions = MutableSharedFlow<RoomInteraction>(extraBufferCapacity = 128)
+        override val interactions: Flow<RoomInteraction> = _interactions
+
+        suspend fun emitInteraction(interaction: RoomInteraction) {
+            _interactions.emit(interaction)
+        }
+
+        var sendInteractionResult = Result.success(Unit)
+        val sentInteractions = mutableListOf<RoomInteraction>()
+
+        override suspend fun sendInteraction(
+            sessionId: Long,
+            interaction: RoomInteraction,
+        ): Result<Unit> {
+            sentInteractions += interaction
+            return sendInteractionResult
         }
 
         private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)

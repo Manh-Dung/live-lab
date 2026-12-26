@@ -63,4 +63,25 @@ class InteractionModelsTest {
         )
         assertEquals(listOf("fresh"), afterExpiry.messages.map { it.text })
     }
+
+    @Test
+    fun dedupScopesBySessionAndSender_andRejectsInvalidPackets() {
+        val policy = InteractionPolicy(maxSeenIds = 256)
+        val first = RoomInteraction("id-1", InteractionKind.HEART, "viewer-a", timestampMs = 1_000L, sessionId = 1L, count = 2)
+        val sameIdOtherSender = first.copy(sender = "viewer-b")
+        val staleSession = first.copy(sessionId = 0L)
+        val missingSender = first.copy(id = "id-2", sender = "")
+        val badCount = first.copy(id = "id-3", count = 0)
+
+        var state = policy.applyIncoming(InteractionState(), first, nowMs = 1_000L, activeSessionId = 1L)
+        state = policy.applyIncoming(state, first, nowMs = 1_100L, activeSessionId = 1L)
+        state = policy.applyIncoming(state, sameIdOtherSender, nowMs = 1_200L, activeSessionId = 1L)
+        state = policy.applyIncoming(state, staleSession, nowMs = 1_300L, activeSessionId = 1L)
+        state = policy.applyIncoming(state, missingSender, nowMs = 1_400L, activeSessionId = 1L)
+        state = policy.applyIncoming(state, badCount, nowMs = 1_500L, activeSessionId = 1L)
+
+        assertEquals(4, state.heartCount)
+        assertEquals(1, state.droppedDuplicates)
+        assertEquals(3, state.droppedInvalid)
+    }
 }
