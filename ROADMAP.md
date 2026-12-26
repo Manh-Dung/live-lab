@@ -70,6 +70,12 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Đạt khi** xem và nghe liên tục 10 phút, vào và rời phòng 5 lần, đổi camera không tạo track trùng, sau khi kết thúc camera và micro được giải phóng.
 
+**Kết quả ghi nhận 26/12/2026 (bản `38bedc4`, Redmi Note 9 Pro `joyeuse` + LiveKit Meet trên Mac)**
+- Đã kiểm tra: cold start, từ chối và thu hồi quyền `CAMERA`, mở xem trước (`Camera ID: 1`), đổi camera trước/sau khi xem trước và khi đang phát (xác nhận qua ảnh chụp thật; không tạo track trùng), tắt/bật micro (người dùng xác nhận tiếng ổn), ra nền (`HOME`) nhả camera và không tự phát lại, xem trước soi gương còn phía Mac không bị lật.
+- Vòng lặp vào/rời phòng: đạt 5/5 lượt (`remoteTiles: 1` khi vào, `remoteTiles: 0` và `Active Camera Clients: []` sau mỗi lần rời).
+- Development Token Server: đã tắt lại sau mỗi buổi thử (`Token server disabled`). Không lưu secret hay token vào Git/APK.
+- Chưa chạy: phiên giữ live liên tục 10 phút.
+
 ## Chặng 2. Đo đường truyền khi chưa có hiệu ứng
 
 **Học** FPS, thời gian khung hình, bitrate, codec, độ trễ, mất gói, jitter và sự khác nhau giữa FPS giao diện với FPS video.
@@ -80,6 +86,21 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Thu thống kê WebRTC phía trình duyệt, dùng Perfetto để tìm luồng bị chặn. Không dùng thời gian khứ hồi mạng thay cho độ trễ hình ảnh đầu cuối.
 
 **Đạt khi** có bảng số liệu gốc cho ít nhất 3 lượt cùng điều kiện. Mục tiêu đầu tiên là trung vị độ trễ dưới 1 giây trên Wi-Fi tốt. Nếu vượt, xác định thời gian mất ở khâu thu, xử lý, truyền hay hiển thị trước khi tăng chất lượng.
+
+**Kế hoạch đo gốc lượt A (dự kiến)**
+- Điều kiện cố định: Redmi Note 9 Pro (`joyeuse`, Android 12 API 31) bản `release`, không sạc pin (hoặc ghi rõ nếu có sạc), độ sáng màn hình cố định, cùng vị trí đặt máy và ánh sáng, cùng Wi-Fi, 1 host dọc 720 × 1280 @ 30 FPS + 1 viewer (`meet.livekit.io` trên Brave Mac, tắt camera/micro phía Mac). Để máy nguội về trạng thái nhiệt tương đương giữa 3 lượt.
+- Kịch bản mỗi lượt (5 phút): đứng yên (60 s) -> xoay đầu (60 s) -> vung tay nhanh (60 s) -> nhảy toàn thân (60 s) -> nghỉ đối chiếu đồng hồ (60 s).
+- Nguồn số liệu:
+  - Phía Mac (Brave): `chrome://webrtc-internals` (FPS nhận/giải mã, độ phân giải thực nhận, bitrate, codec thương lượng, jitter, packet loss, RTT, đường ICE).
+  - Độ trễ đầu cuối gần đúng: mở đồng hồ mili giây trên Mac cạnh cửa sổ xem live, chụp tối thiểu 10 mẫu đồng hồ thật và hình đồng hồ nhận về để lấy trung vị và max (ms).
+  - Phía Android: `dumpsys thermalservice`, `dumpsys meminfo com.livelab.app`, `dumpsys battery` và Perfetto trace ngắn để tìm luồng bị chặn.
+- Mẫu ghi 3 lượt gốc A (chưa đo):
+
+| Lượt A | Độ phân giải / FPS nhận | Codec thực dùng | Bitrate / jitter / mất gói | Độ trễ trung vị / max (ms) | Nhiệt / RAM / ghi chú |
+|---|---|---|---|---|---|
+| A1 | | | | | |
+| A2 | | | | | |
+| A3 | | | | | |
 
 ## Chặng 3. Filter GPU đầu tiên mà người xem nhìn thấy
 
