@@ -42,6 +42,7 @@ import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoCodec
+import io.livekit.android.room.track.VideoEncoding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -187,6 +188,10 @@ class LiveKitLiveSession(
                     currentRoom.localParticipant.publishVideoTrack(
                         existingVideo,
                         options = VideoTrackPublishOptions(
+                            videoEncoding = VideoEncoding(
+                                maxBitrate = PUBLISH_MAX_BITRATE_BPS,
+                                maxFps = CAPTURE_FPS,
+                            ),
                             simulcast = publishProfile.simulcast,
                             videoCodec = publishProfile.codec.toLiveKitCodecName(),
                         ),
@@ -507,6 +512,23 @@ class LiveKitLiveSession(
                     thermalLevel = lastThermalLevel,
                     thermalTimestampMs = lastThermalTimestampMs,
                 )
+                val diag = if (!isViewer) {
+                    val outVideo = entries
+                        .filter { it.type == "outbound-rtp" && (it.members["kind"] == "video" || it.members["mediaType"] == "video") }
+                        .maxWithOrNull(
+                            compareBy(
+                                { ((it.members["frameWidth"] as? Number)?.toLong() ?: 0L) * ((it.members["frameHeight"] as? Number)?.toLong() ?: 0L) },
+                                { (it.members["bytesSent"] as? Number)?.toLong() ?: 0L },
+                            ),
+                        )
+                    val ql = outVideo?.members?.get("qualityLimitationReason") ?: "--"
+                    val targetKbps = (outVideo?.members?.get("targetBitrate") as? Number)?.toDouble()?.let { "%.0f".format(it / 1000.0) } ?: "--"
+                    val enc = outVideo?.members?.get("encoderImplementation") ?: "--"
+                    val scale = outVideo?.members?.get("scaleResolutionDownBy") ?: "--"
+                    " ql=$ql tKbps=$targetKbps scale=$scale enc=$enc"
+                } else {
+                    ""
+                }
                 bitrateBaseline = nextBaseline
                 _stats.value = snapshot
                 Log.i(
@@ -519,7 +541,7 @@ class LiveKitLiveSession(
                         "rttMs=${snapshot.rttMs.value?.let { "%.1f".format(it) } ?: "--"} " +
                         "lost=${snapshot.packetsLost.value ?: "--"} " +
                         "drop=${snapshot.framesDropped.value ?: "--"} " +
-                        "thermal=${snapshot.thermalLevel.value ?: "--"}",
+                        "thermal=${snapshot.thermalLevel.value ?: "--"}$diag",
                 )
                 delay(STATS_INTERVAL_MS)
             }
@@ -643,6 +665,7 @@ class LiveKitLiveSession(
         const val CAPTURE_WIDTH = 1280
         const val CAPTURE_HEIGHT = 720
         const val CAPTURE_FPS = 30
+        const val PUBLISH_MAX_BITRATE_BPS = 1_700_000
     }
 }
 

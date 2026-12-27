@@ -489,7 +489,39 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
     - Viewport `1280 × 800`: **`720 × 1280` @ `29,72 FPS`**, **`1692,6 kbps`**.
     - Thu nhỏ viewport `320 × 240`: tự hạ xuống **`180 × 320` @ `14,99 FPS`**, **`124,6 kbps`** (giảm ~`13,6×` băng thông).
     - Phục hồi viewport `1280 × 800`: tự tăng lại **`720 × 1280` @ `29,73 FPS`**, **`1636,3 kbps`**.
-  - Chưa đo: 3 lượt H.264 vs VP8 khi có chuyển động nhanh.
+  - **So sánh chuyển động nhanh ngày 27/12/2026 (`live-lab-10f-motion`, camera trước đủ sáng, vung tay liên tục, `Tắt AR`, tắt mic 2 đầu, Mac Chromium `meet.livekit.io`, đã tắt lại Development Token Server):**
+
+| Lượt / Cấu hình (chuyển động) | Codec | Độ phân giải / FPS nhận | Bitrate (kbps) | Jitter / RTT (ms) | Mất / bỏ / đứng |
+|---|---|---|---:|---|---|
+| `VP8-motion-1` | `video/VP8` | `540 × 960` / `29,98` | `1963,4` | `6 / 59` | `0 / 0 / 0` |
+| `VP8-motion-2` | `video/VP8` | `540 × 960` / `29,98` | `2017,0` | `6 / 61` | `0 / 0 / 0` |
+| `VP8-motion-3` | `video/VP8` | `540 × 960` / `29,98` | `1958,2` | `6 / 59` | `0 / 0 / 0` |
+| `H264-motion-1` | `video/H264` | `180 × 320` / `29,98` | `600,4` | `4 / 63` | `0 / 0 / 0` |
+| `H264-motion-2` | `video/H264` | `180 × 320` / `29,99` | `598,5` | `6 / 58` | `0 / 0 / 0` |
+| `H264-motion-3` | `video/H264` | `180 × 320` / `30,18` | `598,5` | `7 / 60` | `0 / 0 / 0` |
+
+  - **Kết luận chọn codec 10F:** trên Redmi Note 9 Pro, dù H.264 tiết kiệm băng thông hơn ở cảnh tĩnh, khi chuyển động nhanh `H.264` bị kẹt ở `180 × 320` / `~600 kbps` trong khi `VP8` lên được `540 × 960` / `~1,96–2,02 Mbps` ở cùng `~30 FPS`, `0` mất gói, `0` bỏ khung. **Giữ `VP8` làm mặc định.**
+  - **Chẩn đoán nguyên nhân kẹt `180 × 320 / 600 kbps` ngày 27/12/2026 (`LiveLabStats` thêm `ql`, `tKbps`, `scale`, `enc`; phòng trống, camera trước, đã tắt lại Development Token Server):**
+
+| Lượt | Codec | `videoEncoding` | `Frame` đầu vào | `res` gửi | FPS | Bitrate (kbps) | `tKbps` | `ql` | `enc` | `lost` |
+|---|---|---|---|---|---:|---:|---:|---|---|---:|
+| `live-lab-h264-diag` | `video/H264` | `null` (mặc định SDK) | `320 × 180` | `180 × 320` | `29–31` | `586,7–615,1` | `600` | `bandwidth` | `OMX.qcom.video.encoder.avc` | `0` |
+| `live-lab-vp8-diag` | `video/VP8` | `null` (mặc định SDK) | `320 × 180` | `180 × 320` | `30–31` | `565,9–617,1` | `599–600` | `bandwidth` | `OMX.qcom.video.encoder.vp8` | `0` |
+| `live-lab-h264-enc` | `video/H264` | `1_700_000 bps / 30 FPS` | `1280 × 720` | `720 × 1280` | `29–31` | `1654,7–1751,8` | `1700` | `none` | `OMX.qcom.video.encoder.avc` | `0` |
+
+  - **Khắc phục đã áp dụng:** `LiveKitLiveSession.kt` truyền tường minh `VideoEncoding(maxBitrate = PUBLISH_MAX_BITRATE_BPS, maxFps = CAPTURE_FPS)` (`1_700_000 bps`, `30 FPS`) cho cả `VP8` và `H.264`. Nguyên nhân gốc không phải lỗi encoder H.264 mà do không truyền `videoEncoding` khiến WebRTC ghim `tKbps = 600` (`ql = bandwidth`) và hạ khung nguồn xuống `320 × 180` trên cả hai codec phần cứng Qualcomm.
+  - **Đo lại end-to-end chuyển động nhanh ngày 27/12/2026 (`live-lab-10f-motion-v2`, APK có `PUBLISH_MAX_BITRATE_BPS = 1_700_000`, Redmi Note 9 Pro -> Mac Chromium `meet.livekit.io`, camera trước, có vung tay liên tục, đã tắt lại Development Token Server):**
+
+| Lượt (Mac Chromium viewer) | Codec | Độ phân giải / FPS nhận | Bitrate (kbps) | Jitter (ms) | Mất / bỏ / đứng | Host `LiveLabStats` (`res` / `ql` / `tKbps` / `enc`) |
+|---|---|---|---:|---:|---|---|
+| `VP8-v2-1` (ổn định) | `video/VP8` | `720 × 1280` / `30` | `1644,5` | `6` | `0 / 0 / 4` (đứng lúc ramp) | `720 × 1280` / `none` / `1700` / `OMX.qcom.video.encoder.vp8` |
+| `VP8-v2-2` (ổn định) | `video/VP8` | `720 × 1280` / `30` | `1681,1` | `8` | `0 / 0 / 4` (đứng lúc ramp) | `720 × 1280` / `none` / `1638–1700` / `OMX.qcom.video.encoder.vp8` |
+| `H264-v2-1` | `video/H264` | `720 × 1280` / `30` | `1695,6` | `6` | `0 / 0 / 0` | `720 × 1280` / `none` / `1700` / `OMX.qcom.video.encoder.avc` |
+| `H264-v2-2` | `video/H264` | `720 × 1280` / `30` | `1713,1` | `8` | `0 / 0 / 0` | `720 × 1280` / `none` / `1700` / `OMX.qcom.video.encoder.avc` |
+| `H264-v2-3` | `video/H264` | `720 × 1280` / `30` | `1672,6` | `6` | `0 / 0 / 0` | `720 × 1280` / `none` / `1697` / `OMX.qcom.video.encoder.avc` |
+
+  - **Nhận xét:** sau khi đặt `PUBLISH_MAX_BITRATE_BPS = 1_700_000`, **cả VP8 và H.264 đều đạt `720 × 1280 @ 30 FPS`** phía người xem Mac Chromium ngay cả khi vung tay (`~1,64–1,71 Mbps`, `0` mất gói, `0` bỏ khung). Riêng **H.264** ổn định nhanh và không có `freeze` trong lúc đo (`freezes = 0`), còn **VP8** cần ramp qua `270×480 -> 360×640 -> 540×960 -> 720×1280` (`freezes = 4` tích lũy lúc ramp).
+  - **Quyết định chọn codec sau 10F v2 (27/12/2026):** **tạm giữ `VP8` làm mặc định**, giữ **`H.264` làm tùy chọn ưu tiên** để so sánh dài hạn tại **10H**. Lý do chưa đổi ngay sang `H.264`: chưa có số đo pin/nhiệt/độ ổn định 30 phút (**10H**), mới đo một phiên ngắn trên một máy Android (Redmi Note 9 Pro), và viewer Python (`livekit` 1.4.0) trên Mac thiếu FFmpeg H.264 decoder. Lý do giữ `H.264` làm ứng viên chính cho mặc định sau này: cảnh tĩnh tiết kiệm băng thông mạnh (`~302 kbps`), khi vung tay vẫn giữ `720 × 1280 @ 30 FPS` với `freezes = 0`, và giải mã phần cứng trên Mac (`VideoToolboxVideoDecoder`).
 
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 
@@ -567,7 +599,7 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
     - Chống đếm đôi: Mac gửi `g-dup-1` (`5` điểm) **2 lần** + `g-2` (`10` điểm) -> Redmi hiển thị đúng **`PK: 15 điểm`** (không cộng đôi thành `20`).
     - Chiều gửi ngược lại: bấm `Quà +5` trên Redmi -> Redmi lên **`PK: 20 điểm`**, Mac nhận đúng gói `{"v": 1, "id": "98e656b1-0de0-406a-b0dd-297dc6d2602b", "target": "host", "points": 5}` từ `redmi-host-10j`.
     - Sau khi khách rời (`700` khung): host vẫn **`Đang phát`** (`720×1280`, `lost=0`, `thermal=NORMAL`), gỡ ô khách sạch sẽ.
-    - **Lỗi UX nhỏ phát hiện qua ảnh chụp:** khi chuyển nhánh Compose từ `Row` 2 video về 1 `VideoPreview`, `SurfaceView` cục bộ của host bị tạo lại và hiển thị nền đen tạm thời -> đã sửa bằng cách giữ `VideoPreview` chính trong cùng một `Row` cố định (chưa chụp kiểm chứng lại sau sửa).
+    - **Lỗi UX nhỏ phát hiện qua ảnh chụp:** khi chuyển nhánh Compose từ `Row` 2 video về 1 `VideoPreview`, `SurfaceView` cục bộ của host bị tạo lại và hiển thị nền đen tạm thời -> đã sửa bằng cách giữ `VideoPreview` chính trong cùng một `Row` cố định và **đã chụp kiểm chứng lại ngày 27/12/2026** (`live-lab-10j-fix`, commit `6aae6c4`): ảnh sau khi `mac-guest-10j-fix` rời phòng giữ nguyên `VideoPreview` host toàn màn hình (`Frame: 960×540 · xoay 270° · OES`, `Đang phát`), không bị đen.
 - Chưa kiểm chứng: quyền điều hành thật (`SERVICE_MODERATE`: tắt tiếng/chặn phía dịch vụ) trên phòng nhiều người phát thật.
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
