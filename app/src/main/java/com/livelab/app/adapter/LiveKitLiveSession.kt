@@ -11,10 +11,12 @@ import com.livelab.app.domain.BitrateBaseline
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.GiftEvent
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
 import com.livelab.app.domain.MetricSource
 import com.livelab.app.domain.ParticipantSummary
+import com.livelab.app.domain.PkScoreLedger
 import com.livelab.app.domain.PublishCodec
 import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
@@ -66,6 +68,9 @@ class LiveKitLiveSession(
     private val _interactions = MutableSharedFlow<RoomInteraction>(extraBufferCapacity = 32)
     override val interactions: Flow<RoomInteraction> = _interactions.asSharedFlow()
 
+    private val _gifts = MutableSharedFlow<GiftEvent>(extraBufferCapacity = 32)
+    override val gifts: Flow<GiftEvent> = _gifts.asSharedFlow()
+
     private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
     override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo.asStateFlow()
 
@@ -106,6 +111,9 @@ class LiveKitLiveSession(
 
     private val _remoteVideoTrack = MutableStateFlow<RemoteVideoTrack?>(null)
     val remoteVideoTrack: StateFlow<RemoteVideoTrack?> = _remoteVideoTrack.asStateFlow()
+
+    private val _remoteVideoTracks = MutableStateFlow<List<RemoteVideoTrack>>(emptyList())
+    val remoteVideoTracks: StateFlow<List<RemoteVideoTrack>> = _remoteVideoTracks.asStateFlow()
 
     private val _participants = MutableStateFlow<List<ParticipantSummary>>(emptyList())
     override val participants: Flow<List<ParticipantSummary>> = _participants.asStateFlow()
@@ -302,6 +310,28 @@ class LiveKitLiveSession(
         )
     }
 
+    override suspend fun sendGift(
+        sessionId: Long,
+        gift: GiftEvent,
+    ): Result<Unit> {
+        if (activeSessionId != sessionId) {
+            return Result.failure(IllegalStateException("Stale session"))
+        }
+        val currentRoom = room ?: return Result.failure(IllegalStateException("No active room"))
+        val payload = JSONObject()
+            .put("v", InteractionPolicy.PACKET_VERSION)
+            .put("id", gift.id)
+            .put("target", gift.targetIdentity)
+            .put("points", gift.points.coerceIn(1, PkScoreLedger.MAX_GIFT_POINTS))
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        return currentRoom.localParticipant.publishData(
+            data = payload,
+            reliability = DataPublishReliability.RELIABLE,
+            topic = PK_TOPIC,
+        )
+    }
+
     override suspend fun stop() = releaseSession()
 
     // Called on the main thread even if viewModelScope has already been cancelled.
@@ -335,6 +365,7 @@ class LiveKitLiveSession(
         isViewerSession = false
         _previewTrack.value = null
         _remoteVideoTrack.value = null
+        _remoteVideoTracks.value = emptyList()
         _participants.value = emptyList()
         room = null
         _activeRoom.value = null
@@ -413,14 +444,20 @@ class LiveKitLiveSession(
                     }
 
                     is RoomEvent.DataReceived -> {
-                        if (event.topic == INTERACTION_TOPIC) {
-                            val sender = event.participant?.identity?.value
-                            if (!sender.isNullOrBlank()) {
-                                parseInteraction(
+                        val sender = event.participant?.identity?.value
+                        if (!sender.isNullOrBlank()) {
+                            when (event.topic) {
+                                INTERACTION_TOPIC -> parseInteraction(
                                     bytes = event.data,
                                     sender = sender,
                                     sessionId = sessionId,
                                 )?.let { _interactions.tryEmit(it) }
+
+                                PK_TOPIC -> parseGift(
+                                    bytes = event.data,
+                                    sender = sender,
+                                    sessionId = sessionId,
+                                )?.let { _gifts.tryEmit(it) }
                             }
                         }
                     }
@@ -502,11 +539,12 @@ class LiveKitLiveSession(
             )
         }
         _participants.value = summaries
-        val firstRemoteVideo = remotes
+        val remoteVideos = remotes
             .flatMap { it.videoTrackPublications }
             .mapNotNull { it.second as? RemoteVideoTrack }
-            .firstOrNull()
-        _remoteVideoTrack.value = firstRemoteVideo
+            .take(MAX_SPLIT_REMOTE_TRACKS)
+        _remoteVideoTracks.value = remoteVideos
+        _remoteVideoTrack.value = remoteVideos.firstOrNull()
     }
 
     private fun PublishCodec.toLiveKitCodecName(): String = when (this) {
@@ -561,6 +599,31 @@ class LiveKitLiveSession(
         null
     }
 
+    private fun parseGift(
+        bytes: ByteArray,
+        sender: String,
+        sessionId: Long,
+    ): GiftEvent? = try {
+        val json = JSONObject(String(bytes, Charsets.UTF_8))
+        val version = json.optInt("v", InteractionPolicy.PACKET_VERSION)
+        if (version != InteractionPolicy.PACKET_VERSION) return null
+        val id = json.optString("id")
+        val target = json.optString("target")
+        val points = json.optInt("points", 0)
+        if (id.isBlank() || target.isBlank() || points !in 1..PkScoreLedger.MAX_GIFT_POINTS) {
+            return null
+        }
+        GiftEvent(
+            id = id,
+            sessionId = sessionId,
+            sender = sender,
+            targetIdentity = target,
+            points = points,
+        )
+    } catch (_: Throwable) {
+        null
+    }
+
     private inline fun runQuietly(block: () -> Unit) {
         try {
             block()
@@ -573,6 +636,8 @@ class LiveKitLiveSession(
         const val CAMERA_TRACK_NAME = "livelab-camera"
         const val MIC_TRACK_NAME = "livelab-mic"
         const val INTERACTION_TOPIC = "livelab-interaction"
+        const val PK_TOPIC = "livelab-pk"
+        private const val MAX_SPLIT_REMOTE_TRACKS = 2
         private const val STATS_TAG = "LiveLabStats"
         private const val STATS_INTERVAL_MS = 1_000L
         const val CAPTURE_WIDTH = 1280

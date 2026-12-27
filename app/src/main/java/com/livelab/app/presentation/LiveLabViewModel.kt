@@ -34,6 +34,7 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     val state: StateFlow<SessionState> = coordinator.state
     val previewTrack: StateFlow<LocalVideoTrack?> = liveSession.previewTrack
     val remoteVideoTrack: StateFlow<RemoteVideoTrack?> = liveSession.remoteVideoTrack
+    val remoteVideoTracks: StateFlow<List<RemoteVideoTrack>> = liveSession.remoteVideoTracks
     val activeRoom: StateFlow<Room?> = liveSession.activeRoom
 
     fun setRole(role: SessionRole) {
@@ -117,6 +118,18 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     fun sendHeart() {
         viewModelScope.launch {
             coordinator.sendHeart()
+        }
+    }
+
+    fun sendGift(targetIdentity: String = "host", points: Int = 5) {
+        viewModelScope.launch {
+            coordinator.sendGift(targetIdentity = targetIdentity, points = points)
+        }
+    }
+
+    fun toggleLocalBlock(identity: String) {
+        viewModelScope.launch {
+            coordinator.toggleLocalBlock(identity)
         }
     }
 

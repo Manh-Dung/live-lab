@@ -42,6 +42,8 @@
     <string name="action_retry_chat">Thử lại</string>
     <string name="status_chat_sending">Đang gửi</string>
     <string name="action_send_heart">Tim (%1$d)</string>
+    <string name="action_send_gift">Quà +5</string>
+    <string name="label_pk_score">PK: %1$d điểm</string>
     <string name="role_host">Host (Phát)</string>
     <string name="role_viewer">Viewer (Xem)</string>
     <string name="viewer_waiting_host">Đang chờ host phát video</string>

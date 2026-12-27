@@ -3,6 +3,7 @@ package com.livelab.app.application
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.GiftEvent
 import com.livelab.app.domain.ParticipantSummary
 import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
@@ -46,10 +47,17 @@ interface LiveSession {
         get() = emptyFlow()
     val interactions: Flow<RoomInteraction>
         get() = emptyFlow()
+    val gifts: Flow<GiftEvent>
+        get() = emptyFlow()
 
     suspend fun sendInteraction(
         sessionId: Long,
         interaction: RoomInteraction,
+    ): Result<Unit> = Result.success(Unit)
+
+    suspend fun sendGift(
+        sessionId: Long,
+        gift: GiftEvent,
     ): Result<Unit> = Result.success(Unit)
 
     suspend fun startPreview(

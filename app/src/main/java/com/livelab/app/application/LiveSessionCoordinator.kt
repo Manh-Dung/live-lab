@@ -2,10 +2,14 @@ package com.livelab.app.application
 
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.GiftEvent
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
 import com.livelab.app.domain.InteractionState
 import com.livelab.app.domain.MessageDelivery
+import com.livelab.app.domain.ModerationScope
+import com.livelab.app.domain.PkScoreLedger
+import com.livelab.app.domain.PkScoreState
 import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionError
@@ -39,6 +43,7 @@ class LiveSessionCoordinator(
 ) {
     private val mutex = Mutex()
     private val interactionPolicy = InteractionPolicy()
+    private val pkScoreLedger = PkScoreLedger()
     private val _state = MutableStateFlow(
         SessionState(hasPermissions = access.hasMediaPermissions()),
     )
@@ -69,6 +74,15 @@ class LiveSessionCoordinator(
         scope.launch {
             liveSession.interactions.collect { incoming ->
                 applyInteraction(incoming)
+            }
+        }
+        scope.launch {
+            liveSession.gifts.collect { gift ->
+                mutex.withLock {
+                    if (activeSessionId == 0L) return@withLock
+                    val nextPk = pkScoreLedger.applyGift(_state.value.pkState, gift, activeSessionId)
+                    _state.value = _state.value.copy(pkState = nextPk)
+                }
             }
         }
         scope.launch {
@@ -358,6 +372,47 @@ class LiveSessionCoordinator(
         }
     }
 
+    suspend fun sendGift(targetIdentity: String = LOCAL_SENDER, points: Int = 5): Boolean {
+        val sessionId: Long
+        val gift: GiftEvent
+        val isInRoom: Boolean
+        mutex.withLock {
+            if (!_state.value.capabilities.canPublishData) return false
+            if (targetIdentity.isBlank() || points !in 1..PkScoreLedger.MAX_GIFT_POINTS) return false
+            sessionId = activeSessionId
+            isInRoom = _state.value.isInRoom
+            val sender = if (_state.value.role == SessionRole.VIEWER) VIEWER_SENDER else LOCAL_SENDER
+            gift = GiftEvent(
+                id = UUID.randomUUID().toString(),
+                sessionId = sessionId,
+                sender = sender,
+                targetIdentity = targetIdentity,
+                points = points,
+            )
+            if (sessionId != 0L) {
+                val nextPk = pkScoreLedger.applyGift(_state.value.pkState, gift, sessionId)
+                _state.value = _state.value.copy(pkState = nextPk)
+            }
+        }
+        if (sessionId != 0L && isInRoom) {
+            return liveSession.sendGift(sessionId, gift).isSuccess
+        }
+        return true
+    }
+
+    suspend fun toggleLocalBlock(identity: String) = mutex.withLock {
+        if (identity.isBlank()) return@withLock
+        val current = _state.value.pkState
+        val isBlocked = identity in current.blockedLocalIdentities
+        val next = pkScoreLedger.applyModeration(
+            current = current,
+            identity = identity,
+            scope = ModerationScope.LOCAL_BLOCK,
+            enabled = !isBlocked,
+        )
+        _state.value = _state.value.copy(pkState = next)
+    }
+
     private suspend fun flushPendingHearts() {
         val payload: Pair<Long, RoomInteraction>? = mutex.withLock {
             val sessionId = activeSessionId
@@ -515,6 +570,7 @@ class LiveSessionCoordinator(
             expiryJob = null
             pendingChatBatch.clear()
             interactionPolicy.reset()
+            pkScoreLedger.reset()
             _state.value = _state.value.copy(phase = SessionPhase.STOPPING)
             pending
         }
@@ -527,6 +583,7 @@ class LiveSessionCoordinator(
                 _state.value = _state.value.copy(
                     phase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED,
                     interactionState = InteractionState(),
+                    pkState = PkScoreState(),
                     participants = emptyList(),
                     hostConnected = false,
                     frameInfo = null,

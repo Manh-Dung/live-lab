@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val previewTrack by viewModel.previewTrack.collectAsStateWithLifecycle()
-            val remoteVideoTrack by viewModel.remoteVideoTrack.collectAsStateWithLifecycle()
+            val remoteVideoTracks by viewModel.remoteVideoTracks.collectAsStateWithLifecycle()
             val activeRoom by viewModel.activeRoom.collectAsStateWithLifecycle()
 
             DisposableEffect(state.isPreviewActive) {
@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     activeRoom = activeRoom,
                     previewTrack = previewTrack,
-                    remoteVideoTrack = remoteVideoTrack,
+                    remoteVideoTracks = remoteVideoTracks,
                     onRoleChange = viewModel::setRole,
                     onPublishProfileChange = viewModel::setPublishProfile,
                     onRequestPermissions = ::requestMediaPermissions,
@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
                     onMusicGainChange = viewModel::setMusicGain,
                     onSendChat = viewModel::sendChat,
                     onSendHeart = viewModel::sendHeart,
+                    onSendGift = { viewModel.sendGift() },
                 )
             }
         }

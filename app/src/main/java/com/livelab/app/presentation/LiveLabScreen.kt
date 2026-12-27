@@ -64,7 +64,7 @@ fun LiveLabScreen(
     state: SessionState,
     activeRoom: Room?,
     previewTrack: LocalVideoTrack?,
-    remoteVideoTrack: RemoteVideoTrack?,
+    remoteVideoTracks: List<RemoteVideoTrack>,
     onRoleChange: (SessionRole) -> Unit,
     onPublishProfileChange: (PublishProfile) -> Unit,
     onRequestPermissions: () -> Unit,
@@ -82,6 +82,7 @@ fun LiveLabScreen(
     onMusicGainChange: (Float) -> Unit,
     onSendChat: (String, String?) -> Unit,
     onSendHeart: () -> Unit,
+    onSendGift: () -> Unit,
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
     var chatDraft by remember { mutableStateOf("") }
@@ -96,20 +97,50 @@ fun LiveLabScreen(
         color = Color(0xFF0E1014),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (isViewer && state.isInRoom && remoteVideoTrack != null && activeRoom != null) {
-                VideoPreview(
-                    room = activeRoom,
-                    videoTrack = remoteVideoTrack,
-                    mirror = false,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            if (isViewer && state.isInRoom && remoteVideoTracks.isNotEmpty() && activeRoom != null) {
+                // Keep the primary VideoPreview inside a fixed Row so joining/leaving a guest does not recreate its SurfaceView.
+                Row(modifier = Modifier.fillMaxSize()) {
+                    VideoPreview(
+                        room = activeRoom,
+                        videoTrack = remoteVideoTracks[0],
+                        mirror = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                    )
+                    if (remoteVideoTracks.size >= 2) {
+                        VideoPreview(
+                            room = activeRoom,
+                            videoTrack = remoteVideoTracks[1],
+                            mirror = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize(),
+                        )
+                    }
+                }
             } else if (!isViewer && state.isPreviewActive && previewTrack != null && activeRoom != null) {
-                VideoPreview(
-                    room = activeRoom,
-                    videoTrack = previewTrack,
-                    mirror = state.mirrorPreview,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // Keep host VideoPreview inside a fixed Row so guest join/leave never tears down the host SurfaceView.
+                Row(modifier = Modifier.fillMaxSize()) {
+                    VideoPreview(
+                        room = activeRoom,
+                        videoTrack = previewTrack,
+                        mirror = state.mirrorPreview,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                    )
+                    if (state.isInRoom && remoteVideoTracks.isNotEmpty()) {
+                        VideoPreview(
+                            room = activeRoom,
+                            videoTrack = remoteVideoTracks[0],
+                            mirror = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize(),
+                        )
+                    }
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -549,6 +580,23 @@ fun LiveLabScreen(
                         }
                         OutlinedButton(onClick = onSendHeart) {
                             Text(stringResource(R.string.action_send_heart, state.interactionState.heartCount))
+                        }
+                    }
+                    if (state.isInRoom) {
+                        val totalPk = state.pkState.scoresByTarget.values.sum()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.label_pk_score, totalPk),
+                                color = Color(0xFFB8C0CC),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(onClick = onSendGift) {
+                                Text(stringResource(R.string.action_send_gift))
+                            }
                         }
                     }
                 }

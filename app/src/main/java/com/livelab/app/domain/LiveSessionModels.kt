@@ -142,6 +142,7 @@ data class SessionState(
     val participants: List<ParticipantSummary> = emptyList(),
     val hostConnected: Boolean = false,
     val interactionState: InteractionState = InteractionState(),
+    val pkState: PkScoreState = PkScoreState(),
     val statusDetail: String? = null,
     val error: SessionError? = null,
 ) {
