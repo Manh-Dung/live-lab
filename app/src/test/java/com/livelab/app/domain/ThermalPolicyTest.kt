@@ -13,10 +13,12 @@ class ThermalPolicyTest {
         val mod = policy.evaluate(ThermalPolicy.STATUS_MODERATE, nowMs = 1_000L)
         assertEquals(ThermalLevel.MODERATE, mod.level)
         assertEquals(250L, mod.faceAiIntervalMs)
+        assertEquals(150L, mod.segmenterAiIntervalMs)
         assertTrue(mod.allowDecorativeAi)
 
         val sev = policy.evaluate(ThermalPolicy.STATUS_SEVERE, nowMs = 1_500L)
         assertEquals(ThermalLevel.SEVERE, sev.level)
+        assertEquals(500L, sev.segmenterAiIntervalMs)
         assertFalse(sev.allowDecorativeAi)
     }
 
@@ -37,6 +39,7 @@ class ThermalPolicyTest {
         // After 10s sustained cool reading: recovers cleanly.
         val recovered = policy.evaluate(ThermalPolicy.STATUS_NONE, nowMs = 15_000L)
         assertEquals(ThermalLevel.NORMAL, recovered.level)
+        assertEquals(50L, recovered.segmenterAiIntervalMs)
         assertTrue(recovered.allowDecorativeAi)
     }
 

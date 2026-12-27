@@ -10,6 +10,7 @@ data class ThermalDegradationPlan(
     val level: ThermalLevel,
     val faceAiIntervalMs: Long,
     val poseAiIntervalMs: Long,
+    val segmenterAiIntervalMs: Long = poseAiIntervalMs,
     val allowDecorativeAi: Boolean,
 )
 
@@ -76,6 +77,7 @@ class ThermalPolicy(
                 level = ThermalLevel.NORMAL,
                 faceAiIntervalMs = 100L,
                 poseAiIntervalMs = 110L,
+                segmenterAiIntervalMs = 50L,
                 allowDecorativeAi = true,
             )
 
@@ -83,6 +85,7 @@ class ThermalPolicy(
                 level = ThermalLevel.MODERATE,
                 faceAiIntervalMs = 250L,
                 poseAiIntervalMs = 250L,
+                segmenterAiIntervalMs = 150L,
                 allowDecorativeAi = true,
             )
 
@@ -90,6 +93,7 @@ class ThermalPolicy(
                 level = ThermalLevel.SEVERE,
                 faceAiIntervalMs = 500L,
                 poseAiIntervalMs = 500L,
+                segmenterAiIntervalMs = 500L,
                 allowDecorativeAi = false,
             )
         }

@@ -166,7 +166,7 @@ class GpuGrayscaleVideoProcessor(
         allowDecorativeAi = plan.allowDecorativeAi
         faceAnalyzer?.setMinIntervalMs(plan.faceAiIntervalMs)
         poseAnalyzer?.setMinIntervalMs(plan.poseAiIntervalMs)
-        segmenterAnalyzer?.setMinIntervalMs(plan.poseAiIntervalMs)
+        segmenterAnalyzer?.setMinIntervalMs(plan.segmenterAiIntervalMs)
         syncAnalyzerStates()
     }
 
@@ -1088,7 +1088,7 @@ class GpuGrayscaleVideoProcessor(
                     graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
                 }
                 if (uBgReplace > 0.5) {
-                    float m = texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r;
+                    float m = smoothstep(0.25, 0.75, texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r);
                     vec3 bg = mix(vec3(0.06, 0.11, 0.22), vec3(0.14, 0.26, 0.42), vMaskCoord.y);
                     graded = mix(bg, graded, m);
                 }
@@ -1158,7 +1158,7 @@ class GpuGrayscaleVideoProcessor(
                     graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
                 }
                 if (uBgReplace > 0.5) {
-                    float m = texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r;
+                    float m = smoothstep(0.25, 0.75, texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r);
                     vec3 bg = mix(vec3(0.06, 0.11, 0.22), vec3(0.14, 0.26, 0.42), vMaskCoord.y);
                     graded = mix(bg, graded, m);
                 }

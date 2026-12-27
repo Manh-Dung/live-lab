@@ -7,6 +7,7 @@ import android.util.Log
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import java.util.concurrent.ExecutorService
@@ -43,6 +44,7 @@ class MediaPipeSegmenterAnalyzer(
     private val context: Context,
     private val modelAssetPath: String = DEFAULT_MODEL_ASSET,
     initialMinIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
+    private val useGpuDelegate: Boolean = DEFAULT_USE_GPU_DELEGATE,
 ) {
     @Volatile
     private var minIntervalMs: Long = initialMinIntervalMs
@@ -52,6 +54,14 @@ class MediaPipeSegmenterAnalyzer(
     private val lastSubmittedRealtimeMs = AtomicLong(0L)
     private val lastTimestampMs = AtomicLong(0L)
     private val lastLogRealtimeMs = AtomicLong(0L)
+    private val masksSinceLastLog = AtomicLong(0L)
+    private val inferSumMsSinceLastLog = AtomicLong(0L)
+
+    @Volatile
+    private var gpuFailed: Boolean = false
+
+    @Volatile
+    private var activeDelegate: String = "CPU"
 
     private var prevMask: FloatArray? = null
 
@@ -174,17 +184,28 @@ class MediaPipeSegmenterAnalyzer(
                     val alpha = if (diff > 0.15f) 0.90f else 0.45f
                     val filtered = if (hasPrev) p * alpha + prevVal * (1f - alpha) else p
                     emaBuf[idx] = filtered
-                    // Tighter threshold reduces bright background halo on fine edges.
-                    val t = ((filtered - 0.45f) / 0.30f).coerceIn(0f, 1f)
+                    // Tighter threshold cuts bleed-through inside narrow arm/body gaps and halos.
+                    val t = ((filtered - 0.58f) / 0.24f).coerceIn(0f, 1f)
                     val smooth = t * t * (3f - 2f * t)
                     if (smooth > 0.5f) personPixels++
                     out[idx] = (smooth * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
                     idx++
                 }
+                val count = masksSinceLastLog.incrementAndGet()
+                val sumInf = inferSumMsSinceLastLog.addAndGet(inferMs)
                 val nowMs = SystemClock.elapsedRealtime()
-                if (nowMs - lastLogRealtimeMs.get() >= 1_000L) {
+                val prevLog = lastLogRealtimeMs.get()
+                if (nowMs - prevLog >= 1_000L) {
                     lastLogRealtimeMs.set(nowMs)
-                    Log.i(TAG, "mask ${w}x${h} inf=${inferMs}ms minP=$minP maxP=$maxP person=$personPixels/$total")
+                    masksSinceLastLog.set(0L)
+                    inferSumMsSinceLastLog.set(0L)
+                    val avgInf = sumInf / count.coerceAtLeast(1L)
+                    val elapsedMs = (nowMs - prevLog).coerceAtLeast(1L)
+                    val fps = if (prevLog == 0L) 0f else count * 1000f / elapsedMs
+                    Log.i(
+                        TAG,
+                        "mask ${w}x${h} del=$activeDelegate inf=${inferMs}ms avg=${avgInf}ms fps=${"%.1f".format(fps)} minIv=${minIntervalMs}ms person=$personPixels/$total",
+                    )
                 }
                 latestSnapshotRef.set(
                     SegmentationMaskSnapshot(
@@ -197,7 +218,16 @@ class MediaPipeSegmenterAnalyzer(
                     ),
                 )
             } catch (t: Throwable) {
-                Log.w(TAG, "Segmentation inference failed", t)
+                Log.w(TAG, "Segmentation inference failed (delegate=$activeDelegate)", t)
+                if (activeDelegate == "GPU") {
+                    gpuFailed = true
+                    val old = synchronized(this) {
+                        val s = segmenter
+                        segmenter = null
+                        s
+                    }
+                    runCatching { old?.close() }
+                }
             } finally {
                 bitmap.recycle()
                 busy.set(false)
@@ -207,22 +237,43 @@ class MediaPipeSegmenterAnalyzer(
 
     private fun ensureSegmenter(): ImageSegmenter? {
         segmenter?.let { return it }
+        if (useGpuDelegate && !gpuFailed) {
+            try {
+                val created = createSegmenter(Delegate.GPU)
+                activeDelegate = "GPU"
+                segmenter = created
+                Log.i(TAG, "Initialized ImageSegmenter with Delegate.GPU")
+                return created
+            } catch (t: Throwable) {
+                gpuFailed = true
+                Log.w(TAG, "Delegate.GPU init failed, falling back to CPU", t)
+            }
+        }
         return try {
-            val options = ImageSegmenter.ImageSegmenterOptions.builder()
-                .setBaseOptions(
-                    BaseOptions.builder()
-                        .setModelAssetPath(modelAssetPath)
-                        .build(),
-                )
-                .setRunningMode(RunningMode.VIDEO)
-                .setOutputCategoryMask(false)
-                .setOutputConfidenceMasks(true)
-                .build()
-            ImageSegmenter.createFromOptions(context, options).also { segmenter = it }
+            val created = createSegmenter(Delegate.CPU)
+            activeDelegate = "CPU"
+            segmenter = created
+            Log.i(TAG, "Initialized ImageSegmenter with Delegate.CPU")
+            created
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to initialize ImageSegmenter", t)
             null
         }
+    }
+
+    private fun createSegmenter(delegate: Delegate): ImageSegmenter {
+        val options = ImageSegmenter.ImageSegmenterOptions.builder()
+            .setBaseOptions(
+                BaseOptions.builder()
+                    .setModelAssetPath(modelAssetPath)
+                    .setDelegate(delegate)
+                    .build(),
+            )
+            .setRunningMode(RunningMode.VIDEO)
+            .setOutputCategoryMask(false)
+            .setOutputConfidenceMasks(true)
+            .build()
+        return ImageSegmenter.createFromOptions(context, options)
     }
 
     fun release() {
@@ -248,5 +299,8 @@ class MediaPipeSegmenterAnalyzer(
         private const val TAG = "LiveLabSeg"
         const val DEFAULT_MODEL_ASSET = "selfie_segmenter.tflite"
         const val DEFAULT_MIN_INTERVAL_MS = 50L
+        // Keep CPU default: tasks-vision 0.10.33 + Delegate.GPU aborts natively in
+        // PacketGetter_nativeGetImageWidthFromImageList (image_frame.cc:298 Invalid format: UNKNOWN).
+        const val DEFAULT_USE_GPU_DELEGATE = false
     }
 }
