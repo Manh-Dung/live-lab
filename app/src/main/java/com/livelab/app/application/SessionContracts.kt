@@ -8,6 +8,7 @@ import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
+import com.livelab.app.domain.SessionStatsSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -39,6 +40,8 @@ internal fun Result<Unit>.requirePreview() {
 interface LiveSession {
     val events: Flow<SessionEvent>
     val frameInfo: Flow<FrameDebugInfo?>
+    val stats: Flow<SessionStatsSnapshot?>
+        get() = emptyFlow()
     val participants: Flow<List<ParticipantSummary>>
         get() = emptyFlow()
     val interactions: Flow<RoomInteraction>

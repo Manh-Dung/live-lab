@@ -43,10 +43,15 @@ import com.livelab.app.R
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.MessageDelivery
+import com.livelab.app.domain.MetricSource
+import com.livelab.app.domain.MetricValue
+import com.livelab.app.domain.PublishCodec
+import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionPhase
 import com.livelab.app.domain.SessionRole
 import com.livelab.app.domain.SessionState
+import com.livelab.app.domain.SessionStatsSnapshot
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.RemoteVideoTrack
@@ -60,6 +65,7 @@ fun LiveLabScreen(
     previewTrack: LocalVideoTrack?,
     remoteVideoTrack: RemoteVideoTrack?,
     onRoleChange: (SessionRole) -> Unit,
+    onPublishProfileChange: (PublishProfile) -> Unit,
     onRequestPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     onStartPreview: () -> Unit,
@@ -76,6 +82,7 @@ fun LiveLabScreen(
 ) {
     var serverUrl by remember { mutableStateOf(DEFAULT_LIVEKIT_URL) }
     var chatDraft by remember { mutableStateOf("") }
+    var showStats by remember { mutableStateOf(false) }
     val tokenState = rememberTextFieldState()
     val busy = state.phase == SessionPhase.PREPARING || state.phase == SessionPhase.CONNECTING ||
         state.phase == SessionPhase.STOPPING
@@ -126,7 +133,31 @@ fun LiveLabScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StatusBanner(state = state)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    StatusBanner(state = state)
+                    FilterChip(
+                        selected = showStats,
+                        onClick = { showStats = !showStats },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (showStats) R.string.action_hide_stats else R.string.action_show_stats,
+                                ),
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+                if (showStats) {
+                    StatsPanel(
+                        stats = state.stats,
+                        role = state.role,
+                    )
+                }
                 state.error?.let { error ->
                     ErrorBanner(error = error)
                 }
@@ -157,6 +188,41 @@ fun LiveLabScreen(
                                 onClick = { onRoleChange(SessionRole.VIEWER) },
                                 label = { Text(stringResource(R.string.role_viewer), maxLines = 1) },
                             )
+                        }
+                        if (!isViewer) {
+                            val profile = state.publishProfile
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilterChip(
+                                    selected = profile.codec == PublishCodec.VP8,
+                                    onClick = { onPublishProfileChange(profile.copy(codec = PublishCodec.VP8)) },
+                                    label = { Text(stringResource(R.string.codec_vp8), maxLines = 1) },
+                                )
+                                FilterChip(
+                                    selected = profile.codec == PublishCodec.H264,
+                                    onClick = { onPublishProfileChange(profile.copy(codec = PublishCodec.H264)) },
+                                    label = { Text(stringResource(R.string.codec_h264), maxLines = 1) },
+                                )
+                                FilterChip(
+                                    selected = profile.simulcast,
+                                    onClick = { onPublishProfileChange(profile.copy(simulcast = !profile.simulcast)) },
+                                    label = { Text(stringResource(R.string.profile_simulcast), maxLines = 1) },
+                                )
+                                FilterChip(
+                                    selected = profile.dynacast,
+                                    onClick = { onPublishProfileChange(profile.copy(dynacast = !profile.dynacast)) },
+                                    label = { Text(stringResource(R.string.profile_dynacast), maxLines = 1) },
+                                )
+                                FilterChip(
+                                    selected = profile.adaptiveStream,
+                                    onClick = { onPublishProfileChange(profile.copy(adaptiveStream = !profile.adaptiveStream)) },
+                                    label = { Text(stringResource(R.string.profile_adaptive), maxLines = 1) },
+                                )
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -484,6 +550,134 @@ private fun StatusBanner(state: SessionState) {
                     color = Color(0xFFB8C0CC),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsPanel(
+    stats: SessionStatsSnapshot?,
+    role: SessionRole,
+) {
+    val missing = stringResource(R.string.stats_missing)
+    val titleRes = if (stats?.source == MetricSource.VIEWER_WEBRTC || (stats == null && role == SessionRole.VIEWER)) {
+        R.string.stats_title_viewer
+    } else {
+        R.string.stats_title_host
+    }
+
+    fun formatDouble(metric: MetricValue<Double>, decimals: Int = 1): String =
+        metric.value?.let { "%.${decimals}f %s".format(it, metric.unit).trim() } ?: missing
+
+    fun formatLong(metric: MetricValue<Long>): String =
+        metric.value?.let { "$it ${metric.unit}".trim() } ?: missing
+
+    fun formatText(metric: MetricValue<String>): String =
+        metric.value?.let { if (metric.unit.isEmpty()) it else "$it ${metric.unit}" } ?: missing
+
+    Surface(
+        color = Color(0xD9161B26),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(titleRes),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            if (stats == null) {
+                Text(
+                    text = stringResource(R.string.stats_waiting),
+                    color = Color(0xFFB8C0CC),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.stats_row_codec, formatText(stats.codec)),
+                    color = Color(0xFFE5EAF0),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(R.string.stats_row_resolution, formatText(stats.resolution)),
+                    color = Color(0xFFE5EAF0),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.stats_row_fps, formatDouble(stats.fps, decimals = 2)),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(R.string.stats_row_bitrate, formatDouble(stats.bitrateKbps)),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.stats_row_jitter, formatDouble(stats.jitterMs)),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(R.string.stats_row_rtt, formatDouble(stats.rttMs)),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.stats_row_loss, formatLong(stats.packetsLost)),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(R.string.stats_row_dropped, formatLong(stats.framesDropped)),
+                        color = Color(0xFFE5EAF0),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.stats_row_thermal,
+                            stats.thermalLevel.source.name,
+                            stats.thermalLevel.value?.name ?: missing,
+                        ),
+                        color = Color(0xFFB8C0CC),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(R.string.stats_row_timestamp, stats.capturedAtMs),
+                        color = Color(0xFFB8C0CC),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
             }
         }
     }

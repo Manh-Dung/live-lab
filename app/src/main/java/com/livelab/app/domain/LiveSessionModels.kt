@@ -124,6 +124,7 @@ data class SessionState(
     val permissionsPermanentlyDenied: Boolean = false,
     val effectConfig: EffectConfig = EffectConfig(),
     val frameInfo: FrameDebugInfo? = null,
+    val stats: SessionStatsSnapshot? = null,
     val participants: List<ParticipantSummary> = emptyList(),
     val hostConnected: Boolean = false,
     val interactionState: InteractionState = InteractionState(),

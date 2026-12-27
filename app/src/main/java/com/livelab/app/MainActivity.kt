@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     previewTrack = previewTrack,
                     remoteVideoTrack = remoteVideoTrack,
                     onRoleChange = viewModel::setRole,
+                    onPublishProfileChange = viewModel::setPublishProfile,
                     onRequestPermissions = ::requestMediaPermissions,
                     onOpenSettings = ::openAppSettings,
                     onStartPreview = viewModel::startPreview,

@@ -45,4 +45,25 @@
     <string name="viewer_waiting_host">Đang chờ host phát video</string>
     <string name="viewer_host_live">Host đang phát</string>
     <string name="viewer_participants_count">Người tham gia: %1$d</string>
+    <string name="action_show_stats">Thống kê</string>
+    <string name="action_hide_stats">Ẩn thống kê</string>
+    <string name="stats_title_host">Thống kê Host (HOST_LOCAL)</string>
+    <string name="stats_title_viewer">Thống kê Viewer (VIEWER_WEBRTC)</string>
+    <string name="stats_waiting">Chưa có mẫu WebRTC</string>
+    <string name="stats_missing">--</string>
+    <string name="stats_row_codec">Codec: %1$s</string>
+    <string name="stats_row_resolution">Kích thước: %1$s</string>
+    <string name="stats_row_fps">FPS: %1$s</string>
+    <string name="stats_row_bitrate">Bitrate: %1$s</string>
+    <string name="stats_row_jitter">Jitter: %1$s</string>
+    <string name="stats_row_rtt">RTT: %1$s</string>
+    <string name="stats_row_loss">Mất gói: %1$s</string>
+    <string name="stats_row_dropped">Khung bỏ: %1$s</string>
+    <string name="stats_row_thermal">Nhiệt (%1$s): %2$s</string>
+    <string name="stats_row_timestamp">Mẫu lúc: %1$d ms</string>
+    <string name="codec_vp8">VP8</string>
+    <string name="codec_h264">H.264</string>
+    <string name="profile_simulcast">Simulcast</string>
+    <string name="profile_dynacast">Dynacast</string>
+    <string name="profile_adaptive">Adaptive</string>
 </resources>

@@ -8,6 +8,7 @@ import com.livelab.app.adapter.AndroidSessionAccess
 import com.livelab.app.adapter.LiveKitLiveSession
 import com.livelab.app.application.LiveSessionCoordinator
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.SessionRole
 import com.livelab.app.domain.SessionState
 import io.livekit.android.room.Room
@@ -38,6 +39,12 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     fun setRole(role: SessionRole) {
         viewModelScope.launch {
             coordinator.setRole(role)
+        }
+    }
+
+    fun setPublishProfile(profile: PublishProfile) {
+        viewModelScope.launch {
+            coordinator.setPublishProfile(profile)
         }
     }
 

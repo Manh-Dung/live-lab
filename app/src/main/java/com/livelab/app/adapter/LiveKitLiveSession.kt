@@ -2,21 +2,28 @@ package com.livelab.app.adapter
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import com.livelab.app.application.EffectControl
 import com.livelab.app.application.LiveSession
 import com.livelab.app.application.PublishFailure
 import com.livelab.app.application.requirePreview
+import com.livelab.app.domain.BitrateBaseline
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.InteractionPolicy
+import com.livelab.app.domain.MetricSource
 import com.livelab.app.domain.ParticipantSummary
 import com.livelab.app.domain.PublishCodec
 import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.RoomInteraction
+import com.livelab.app.domain.RtcStatEntry
 import com.livelab.app.domain.SessionCredentials
 import com.livelab.app.domain.SessionEvent
+import com.livelab.app.domain.SessionStatsSnapshot
+import com.livelab.app.domain.ThermalLevel
+import com.livelab.app.domain.parseRtcStatsSample
 import org.json.JSONObject
 import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
@@ -36,7 +43,9 @@ import io.livekit.android.room.track.VideoCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +69,9 @@ class LiveKitLiveSession(
     private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
     override val frameInfo: Flow<FrameDebugInfo?> = _frameInfo.asStateFlow()
 
+    private val _stats = MutableStateFlow<SessionStatsSnapshot?>(null)
+    override val stats: Flow<SessionStatsSnapshot?> = _stats.asStateFlow()
+
     private val faceAnalyzer = MediaPipeFaceAnalyzer(context = context.applicationContext)
     private val poseAnalyzer = MediaPipePoseAnalyzer(context = context.applicationContext)
     private val audioMixer = MixerCapturePostProcessor()
@@ -70,9 +82,18 @@ class LiveKitLiveSession(
         poseAnalyzer = poseAnalyzer,
     )
 
+    @Volatile
+    private var lastThermalLevel: ThermalLevel? = null
+    @Volatile
+    private var lastThermalTimestampMs: Long? = null
+
     private val thermalMonitor = AndroidThermalMonitor(
         context = context.applicationContext,
-        onPlanChanged = { plan -> videoProcessor.applyThermalPlan(plan) },
+        onPlanChanged = { plan ->
+            lastThermalLevel = plan.level
+            lastThermalTimestampMs = SystemClock.elapsedRealtime()
+            videoProcessor.applyThermalPlan(plan)
+        },
     )
 
     override fun applyEffect(config: EffectConfig) {
@@ -97,6 +118,8 @@ class LiveKitLiveSession(
     private var audioTrack: LocalAudioTrack? = null
     private var isViewerSession: Boolean = false
     private var roomEventsJob: Job? = null
+    private var statsJob: Job? = null
+    private var bitrateBaseline: BitrateBaseline? = null
     private var activeSessionId: Long = 0L
 
     override suspend fun startPreview(
@@ -175,6 +198,7 @@ class LiveKitLiveSession(
                     )
                 },
             )
+            startStatsPolling(sessionId = sessionId, isViewer = false)
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -218,6 +242,7 @@ class LiveKitLiveSession(
             token = credentials.token,
         )
         refreshParticipants(currentRoom)
+        startStatsPolling(sessionId = sessionId, isViewer = true)
         Result.success(Unit)
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -290,6 +315,12 @@ class LiveKitLiveSession(
         if (activeSessionId == 0L && room == null) return
         activeSessionId = 0L
         runQuietly { thermalMonitor.stop() }
+        statsJob?.cancel()
+        statsJob = null
+        bitrateBaseline = null
+        lastThermalLevel = null
+        lastThermalTimestampMs = null
+        _stats.value = null
         faceAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         poseAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         roomEventsJob?.cancel()
@@ -410,6 +441,54 @@ class LiveKitLiveSession(
         return created
     }
 
+    private fun startStatsPolling(sessionId: Long, isViewer: Boolean) {
+        statsJob?.cancel()
+        bitrateBaseline = null
+        val source = if (isViewer) MetricSource.VIEWER_WEBRTC else MetricSource.HOST_LOCAL
+        statsJob = scope.launch {
+            while (isActive && activeSessionId == sessionId) {
+                val track = if (isViewer) _remoteVideoTrack.value else videoTrack
+                val nowMs = SystemClock.elapsedRealtime()
+                val report = try {
+                    track?.getRTCStats()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (activeSessionId != sessionId) break
+                val entries = report?.statsMap?.values?.map { stat ->
+                    RtcStatEntry(
+                        id = stat.id,
+                        type = stat.type,
+                        members = stat.members,
+                    )
+                }.orEmpty()
+                val (snapshot, nextBaseline) = parseRtcStatsSample(
+                    entries = entries,
+                    prevBaseline = bitrateBaseline,
+                    nowMs = nowMs,
+                    source = source,
+                    thermalLevel = lastThermalLevel,
+                    thermalTimestampMs = lastThermalTimestampMs,
+                )
+                bitrateBaseline = nextBaseline
+                _stats.value = snapshot
+                Log.i(
+                    STATS_TAG,
+                    "src=${snapshot.source} codec=${snapshot.codec.value ?: "--"} " +
+                        "res=${snapshot.resolution.value ?: "--"} " +
+                        "fps=${snapshot.fps.value?.let { "%.2f".format(it) } ?: "--"} " +
+                        "kbps=${snapshot.bitrateKbps.value?.let { "%.1f".format(it) } ?: "--"} " +
+                        "jitterMs=${snapshot.jitterMs.value?.let { "%.1f".format(it) } ?: "--"} " +
+                        "rttMs=${snapshot.rttMs.value?.let { "%.1f".format(it) } ?: "--"} " +
+                        "lost=${snapshot.packetsLost.value ?: "--"} " +
+                        "drop=${snapshot.framesDropped.value ?: "--"} " +
+                        "thermal=${snapshot.thermalLevel.value ?: "--"}",
+                )
+                delay(STATS_INTERVAL_MS)
+            }
+        }
+    }
+
     private fun refreshParticipants(currentRoom: Room) {
         val remotes = currentRoom.remoteParticipants.values
         val summaries = remotes.map { participant ->
@@ -494,6 +573,8 @@ class LiveKitLiveSession(
         const val CAMERA_TRACK_NAME = "livelab-camera"
         const val MIC_TRACK_NAME = "livelab-mic"
         const val INTERACTION_TOPIC = "livelab-interaction"
+        private const val STATS_TAG = "LiveLabStats"
+        private const val STATS_INTERVAL_MS = 1_000L
         const val CAPTURE_WIDTH = 1280
         const val CAPTURE_HEIGHT = 720
         const val CAPTURE_FPS = 30

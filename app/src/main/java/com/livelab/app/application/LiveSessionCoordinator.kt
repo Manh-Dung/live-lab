@@ -59,6 +59,14 @@ class LiveSessionCoordinator(
             }
         }
         scope.launch {
+            liveSession.stats.collect { snapshot ->
+                mutex.withLock {
+                    if (activeSessionId == 0L) return@withLock
+                    _state.value = _state.value.copy(stats = snapshot)
+                }
+            }
+        }
+        scope.launch {
             liveSession.interactions.collect { incoming ->
                 applyInteraction(incoming)
             }
@@ -507,6 +515,7 @@ class LiveSessionCoordinator(
                     participants = emptyList(),
                     hostConnected = false,
                     frameInfo = null,
+                    stats = null,
                     statusDetail = detail,
                     error = error,
                 )
