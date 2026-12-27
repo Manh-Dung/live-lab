@@ -101,6 +101,10 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 | A1 (26/12/2026, debug `38bedc4`, mute mic 2 đầu) | `588 × 331` (yêu cầu `720 × 1280`) / `29.76 FPS` (tb 5 s, `0` dropped) | `video/VP8` (`libvpx` decoder) | `1,301.7 kbps` / `jitter 5 ms` / `0` mất gói (`2,052` gói), RTT `63–65 ms` (`srflx` UDP) | Chưa đo đồng hồ (cần ≥ 10 mẫu thủ công) | Pin `82%` (không sạc), `28.4 °C`, `Thermal Status: 0`, PSS `~212 MiB` |
 | A2 (26/12/2026, debug + `FLAG_KEEP_SCREEN_ON`, `1920 × 1080`, 30 s, mute mic 2 đầu) | `588 × 331` (không tăng sau 30 s) / `29.87–29.99 FPS` (`0` dropped) | `video/VP8` | `1,297.2–1,297.3 kbps` / `jitter 7–8 ms` / `0` mất gói, RTT `53–55 ms`, avail `~2.05 Mbit/s` | Chưa đo đồng hồ | Pin `81%` (không sạc), `28.0 °C`, `Thermal Status: 0`, giữ màn hình sáng ổn định đủ 30 s |
 | A3 (26/12/2026, `simulcast = false`, `adaptOutputToDimensions = true`, `1920 × 1080`, mute mic 2 đầu) | `600 × 338` / `30.08 FPS` (`0` dropped) | `video/VP8` | `1,685.3 kbps` (+30%) / `jitter 6 ms` / `0` mất gói, RTT `66–67 ms`, avail `~2.66 Mbit/s` | Chưa đo đồng hồ | Xác định cần log `buffer.width × height` / `rotation` trong `VideoProcessor` ở chặng 3 |
+- **Đo độ trễ đầu cuối Chặng 2 ngày 27/12/2026 (`live-lab-latency-s2`, APK `PUBLISH_MAX_BITRATE_BPS = 1_700_000`, `VP8`, Redmi Note 9 Pro camera sau hướng vào `MAC CLOCK (ms)` -> Mac Chromium `meet.livekit.io`, tắt mic 2 đầu, đã tắt lại Development Token Server):**
+  - `LiveLabStats` phía host: `540 × 960` / `30–31 FPS` / `1669,4–1737,0 kbps`, `jitter 6,1–8,6 ms`, `RTT 63,0–68,8 ms`, `lost = 0`, `thermal = NORMAL`, `ql = bandwidth`, `tKbps = 1700`, `enc = OMX.qcom.video.encoder.vp8`.
+  - `11` mẫu ảnh chụp (chênh `giờ Mac gốc − giờ trong khung video`): `249, 250, 267, 234, 233, 233, 251, 250, 233*, 233*, 206* ms` (`*` có chồng bóng chữ nhẹ ~`10 ms` do phơi sáng camera).
+  - **Tổng hợp (`n = 11`):** nhỏ nhất **`206 ms`**, **trung vị `234 ms`**, trung bình **`239,9 ms`**, **max `267 ms`** — đạt xa mục tiêu `< 1000 ms`. (Vẫn còn cần đo trôi hình–tiếng 15 phút ở Chặng 7.)
 
 ## Chặng 3. Filter GPU đầu tiên mà người xem nhìn thấy
 
