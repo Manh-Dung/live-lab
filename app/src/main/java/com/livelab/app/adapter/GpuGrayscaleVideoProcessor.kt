@@ -46,6 +46,9 @@ class GpuGrayscaleVideoProcessor(
     private var contrast: Float = EffectConfig.DEFAULT_CONTRAST
 
     @Volatile
+    private var skinSmoothing: Float = 0f
+
+    @Volatile
     private var faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES
 
     @Volatile
@@ -77,9 +80,13 @@ class GpuGrayscaleVideoProcessor(
     private var oesTexMatrixLoc: Int = -1
     private var oesIntensityLoc: Int = -1
     private var oesContrastLoc: Int = -1
+    private var oesSkinSmoothLoc: Int = -1
+    private var oesTexelSizeLoc: Int = -1
     private var rgbTexMatrixLoc: Int = -1
     private var rgbIntensityLoc: Int = -1
     private var rgbContrastLoc: Int = -1
+    private var rgbSkinSmoothLoc: Int = -1
+    private var rgbTexelSizeLoc: Int = -1
     private var pointColorLoc: Int = -1
     private var pointSizeLoc: Int = -1
 
@@ -124,6 +131,7 @@ class GpuGrayscaleVideoProcessor(
     override fun applyEffect(config: EffectConfig) {
         grayscaleIntensity = config.clampedIntensity
         contrast = config.clampedContrast
+        skinSmoothing = config.clampedSkinSmoothing
         faceOverlayMode = config.faceOverlayMode
         syncAnalyzerStates()
     }
@@ -197,11 +205,13 @@ class GpuGrayscaleVideoProcessor(
 
         val intensity = grayscaleIntensity
         val activeContrast = contrast
+        val activeSmooth = skinSmoothing
         val mode = if (allowDecorativeAi) faceOverlayMode else FaceOverlayMode.OFF
         val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
         val activePose = currentPoseSnapshot(mode)
         val needsColorGrade = intensity > PASSTHROUGH_EPSILON ||
-            kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON
+            kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON ||
+            activeSmooth > PASSTHROUGH_EPSILON
         val needsRender = needsColorGrade || activeFace != null || activePose != null
         if (!needsRender || buffer !is VideoFrame.TextureBuffer ||
             context == EGL14.EGL_NO_CONTEXT || looper == null || outputFailed
@@ -219,7 +229,10 @@ class GpuGrayscaleVideoProcessor(
                 leases, delivery, targetSink, buffer.width, buffer.height,
             ).also { output = it }
             pool.render(frame) {
-                renderGrayscale(buffer, frame.rotation, intensity, activeContrast, activeFace, activePose, mode, faceAlpha)
+                renderGrayscale(
+                    buffer, frame.rotation, intensity, activeContrast, activeSmooth,
+                    activeFace, activePose, mode, faceAlpha,
+                )
             }
         } catch (error: RuntimeException) {
             retireOutput()
@@ -303,6 +316,7 @@ class GpuGrayscaleVideoProcessor(
         rotation: Int,
         intensity: Float,
         activeContrast: Float,
+        activeSmooth: Float,
         snapshot: FaceLandmarkSnapshot?,
         poseSnapshot: PoseTrailSnapshot?,
         overlayMode: FaceOverlayMode,
@@ -315,6 +329,8 @@ class GpuGrayscaleVideoProcessor(
         val texMatrixLoc = if (isOes) oesTexMatrixLoc else rgbTexMatrixLoc
         val intensityLoc = if (isOes) oesIntensityLoc else rgbIntensityLoc
         val contrastLoc = if (isOes) oesContrastLoc else rgbContrastLoc
+        val skinSmoothLoc = if (isOes) oesSkinSmoothLoc else rgbSkinSmoothLoc
+        val texelSizeLoc = if (isOes) oesTexelSizeLoc else rgbTexelSizeLoc
         val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(buffer.transformMatrix)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -326,6 +342,8 @@ class GpuGrayscaleVideoProcessor(
         GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
         GLES20.glUniform1f(intensityLoc, intensity)
         GLES20.glUniform1f(contrastLoc, activeContrast)
+        GLES20.glUniform1f(skinSmoothLoc, activeSmooth)
+        GLES20.glUniform2f(texelSizeLoc, 1f / width.toFloat(), 1f / height.toFloat())
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
@@ -715,6 +733,8 @@ class GpuGrayscaleVideoProcessor(
             oesTexMatrixLoc = created.getUniformLocation("uTexMatrix")
             oesIntensityLoc = created.getUniformLocation("uIntensity")
             oesContrastLoc = created.getUniformLocation("uContrast")
+            oesSkinSmoothLoc = created.getUniformLocation("uSkinSmooth")
+            oesTexelSizeLoc = created.getUniformLocation("uTexelSize")
             oesShader = created
             return created
         }
@@ -725,6 +745,8 @@ class GpuGrayscaleVideoProcessor(
         rgbTexMatrixLoc = created.getUniformLocation("uTexMatrix")
         rgbIntensityLoc = created.getUniformLocation("uIntensity")
         rgbContrastLoc = created.getUniformLocation("uContrast")
+        rgbSkinSmoothLoc = created.getUniformLocation("uSkinSmooth")
+        rgbTexelSizeLoc = created.getUniformLocation("uTexelSize")
         rgbShader = created
         return created
     }
@@ -752,7 +774,8 @@ class GpuGrayscaleVideoProcessor(
 
         Log.i(
             TAG,
-            "Frame ${width}x${height} rot=$rotation type=$bufferType grayscale=$grayscaleIntensity",
+            "Frame ${width}x${height} rot=$rotation type=$bufferType " +
+                "grayscale=$grayscaleIntensity contrast=$contrast smooth=$skinSmoothing",
         )
         onFrameInfo(
             FrameDebugInfo(
@@ -845,10 +868,37 @@ class GpuGrayscaleVideoProcessor(
             uniform samplerExternalOES uTex;
             uniform float uIntensity;
             uniform float uContrast;
+            uniform float uSkinSmooth;
+            uniform vec2 uTexelSize;
             void main() {
                 vec4 c = texture2D(uTex, vTexCoord);
-                float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-                vec3 graded = mix(c.rgb, vec3(luma), uIntensity);
+                vec3 base = c.rgb;
+                if (uSkinSmooth > 0.001) {
+                    float cb = 0.5 - 0.168736 * base.r - 0.331264 * base.g + 0.5 * base.b;
+                    float cr = 0.5 + 0.5 * base.r - 0.418688 * base.g - 0.081312 * base.b;
+                    float mCb = smoothstep(0.28, 0.33, cb) * (1.0 - smoothstep(0.47, 0.52, cb));
+                    float mCr = smoothstep(0.50, 0.54, cr) * (1.0 - smoothstep(0.66, 0.71, cr));
+                    float mask = mCb * mCr;
+                    if (mask > 0.01) {
+                        vec2 step2 = uTexelSize * 2.0;
+                        vec3 s0 = texture2D(uTex, vTexCoord + vec2(step2.x, 0.0)).rgb;
+                        vec3 s1 = texture2D(uTex, vTexCoord - vec2(step2.x, 0.0)).rgb;
+                        vec3 s2 = texture2D(uTex, vTexCoord + vec2(0.0, step2.y)).rgb;
+                        vec3 s3 = texture2D(uTex, vTexCoord - vec2(0.0, step2.y)).rgb;
+                        vec3 d0 = s0 - base;
+                        vec3 d1 = s1 - base;
+                        vec3 d2 = s2 - base;
+                        vec3 d3 = s3 - base;
+                        float w0 = exp(-dot(d0, d0) * 18.0);
+                        float w1 = exp(-dot(d1, d1) * 18.0);
+                        float w2 = exp(-dot(d2, d2) * 18.0);
+                        float w3 = exp(-dot(d3, d3) * 18.0);
+                        vec3 blurred = (base + s0 * w0 + s1 * w1 + s2 * w2 + s3 * w3) / (1.0 + w0 + w1 + w2 + w3);
+                        base = mix(base, blurred, uSkinSmooth * mask * 0.85);
+                    }
+                }
+                float luma = dot(base, vec3(0.299, 0.587, 0.114));
+                vec3 graded = mix(base, vec3(luma), uIntensity);
                 graded = clamp((graded - 0.5) * uContrast + 0.5, 0.0, 1.0);
                 gl_FragColor = vec4(graded, c.a);
             }
@@ -860,10 +910,37 @@ class GpuGrayscaleVideoProcessor(
             uniform sampler2D uTex;
             uniform float uIntensity;
             uniform float uContrast;
+            uniform float uSkinSmooth;
+            uniform vec2 uTexelSize;
             void main() {
                 vec4 c = texture2D(uTex, vTexCoord);
-                float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-                vec3 graded = mix(c.rgb, vec3(luma), uIntensity);
+                vec3 base = c.rgb;
+                if (uSkinSmooth > 0.001) {
+                    float cb = 0.5 - 0.168736 * base.r - 0.331264 * base.g + 0.5 * base.b;
+                    float cr = 0.5 + 0.5 * base.r - 0.418688 * base.g - 0.081312 * base.b;
+                    float mCb = smoothstep(0.28, 0.33, cb) * (1.0 - smoothstep(0.47, 0.52, cb));
+                    float mCr = smoothstep(0.50, 0.54, cr) * (1.0 - smoothstep(0.66, 0.71, cr));
+                    float mask = mCb * mCr;
+                    if (mask > 0.01) {
+                        vec2 step2 = uTexelSize * 2.0;
+                        vec3 s0 = texture2D(uTex, vTexCoord + vec2(step2.x, 0.0)).rgb;
+                        vec3 s1 = texture2D(uTex, vTexCoord - vec2(step2.x, 0.0)).rgb;
+                        vec3 s2 = texture2D(uTex, vTexCoord + vec2(0.0, step2.y)).rgb;
+                        vec3 s3 = texture2D(uTex, vTexCoord - vec2(0.0, step2.y)).rgb;
+                        vec3 d0 = s0 - base;
+                        vec3 d1 = s1 - base;
+                        vec3 d2 = s2 - base;
+                        vec3 d3 = s3 - base;
+                        float w0 = exp(-dot(d0, d0) * 18.0);
+                        float w1 = exp(-dot(d1, d1) * 18.0);
+                        float w2 = exp(-dot(d2, d2) * 18.0);
+                        float w3 = exp(-dot(d3, d3) * 18.0);
+                        vec3 blurred = (base + s0 * w0 + s1 * w1 + s2 * w2 + s3 * w3) / (1.0 + w0 + w1 + w2 + w3);
+                        base = mix(base, blurred, uSkinSmooth * mask * 0.85);
+                    }
+                }
+                float luma = dot(base, vec3(0.299, 0.587, 0.114));
+                vec3 graded = mix(base, vec3(luma), uIntensity);
                 graded = clamp((graded - 0.5) * uContrast + 0.5, 0.0, 1.0);
                 gl_FragColor = vec4(graded, c.a);
             }

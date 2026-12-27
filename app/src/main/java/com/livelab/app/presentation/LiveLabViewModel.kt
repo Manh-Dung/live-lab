@@ -92,6 +92,10 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         coordinator.setContrast(contrast)
     }
 
+    fun setSkinSmoothing(intensity: Float) {
+        coordinator.setSkinSmoothing(intensity)
+    }
+
     fun setFaceOverlayMode(mode: FaceOverlayMode) {
         coordinator.setFaceOverlayMode(mode)
     }

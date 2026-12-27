@@ -50,15 +50,19 @@ enum class FaceOverlayMode {
 
 data class EffectConfig(
     val grayscaleIntensity: Float = 0f,
-    val contrast: Float = DEFAULT_CONTRAST,
     val faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES,
     val audioMixConfig: AudioMixConfig = AudioMixConfig(),
+    val contrast: Float = DEFAULT_CONTRAST,
+    val skinSmoothing: Float = 0f,
 ) {
     val clampedIntensity: Float
         get() = grayscaleIntensity.coerceIn(0f, 1f)
 
     val clampedContrast: Float
         get() = contrast.coerceIn(MIN_CONTRAST, MAX_CONTRAST)
+
+    val clampedSkinSmoothing: Float
+        get() = skinSmoothing.coerceIn(0f, 1f)
 
     companion object {
         const val MIN_CONTRAST = 0.5f

@@ -76,6 +76,7 @@ fun LiveLabScreen(
     onToggleMicMute: () -> Unit,
     onGrayscaleChange: (Float) -> Unit,
     onContrastChange: (Float) -> Unit,
+    onSkinSmoothingChange: (Float) -> Unit,
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
     onMusicGainChange: (Float) -> Unit,
@@ -417,6 +418,28 @@ fun LiveLabScreen(
                                 )
                             }
                         }
+
+                        val smoothSliderState = remember {
+                            SliderState(value = state.effectConfig.clampedSkinSmoothing)
+                        }
+                        LaunchedEffect(state.effectConfig.clampedSkinSmoothing) {
+                            if (smoothSliderState.value != state.effectConfig.clampedSkinSmoothing) {
+                                smoothSliderState.value = state.effectConfig.clampedSkinSmoothing
+                            }
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.label_skin_smoothing,
+                                (state.effectConfig.clampedSkinSmoothing * 100).toInt(),
+                            ),
+                            color = Color(0xFFE5EAF0),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Slider(
+                            state = smoothSliderState,
+                            onValueChange = onSkinSmoothingChange,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
 
                         val mixConfig = state.effectConfig.audioMixConfig
                         val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }
