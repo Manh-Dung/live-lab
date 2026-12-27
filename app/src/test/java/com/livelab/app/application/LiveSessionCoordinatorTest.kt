@@ -4,6 +4,7 @@ import com.livelab.app.adapter.publishRequiredTracks
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
+import com.livelab.app.domain.GiftEvent
 import com.livelab.app.domain.InteractionKind
 import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.ParticipantSummary
@@ -565,6 +566,9 @@ class LiveSessionCoordinatorTest {
 
         var sendInteractionResult = Result.success(Unit)
         val sentInteractions = mutableListOf<RoomInteraction>()
+        val incomingGifts = MutableSharedFlow<GiftEvent>(extraBufferCapacity = 16)
+        override val gifts: Flow<GiftEvent> = incomingGifts
+        val sentGifts = mutableListOf<GiftEvent>()
 
         override suspend fun sendInteraction(
             sessionId: Long,
@@ -572,6 +576,14 @@ class LiveSessionCoordinatorTest {
         ): Result<Unit> {
             sentInteractions += interaction
             return sendInteractionResult
+        }
+
+        override suspend fun sendGift(
+            sessionId: Long,
+            gift: GiftEvent,
+        ): Result<Unit> {
+            sentGifts += gift
+            return Result.success(Unit)
         }
 
         private val _frameInfo = MutableStateFlow<FrameDebugInfo?>(null)
@@ -629,5 +641,43 @@ class LiveSessionCoordinatorTest {
         override suspend fun stop() {
             stopCalls += 1
         }
+    }
+
+    @Test
+    fun pkGifts_deduplicateBlockLocallyAndResetOnStop() = runTest {
+        val access = FakeSessionAccess(granted = true)
+        val live = FakeLiveSession()
+        val coordinator = LiveSessionCoordinator(access, live, scope = backgroundScope)
+
+        coordinator.joinRoom("wss://live-lab-qvxfqksb.livekit.cloud", "temp-token")
+        val sid = coordinator.state.value.sessionId
+        runCurrent()
+
+        val g1 = GiftEvent(id = "gift-1", sessionId = sid, sender = "guest-a", targetIdentity = "host", points = 5)
+        live.incomingGifts.emit(g1)
+        live.incomingGifts.emit(g1) // duplicate ignored
+        live.incomingGifts.emit(g1.copy(id = "gift-stale", sessionId = sid + 99L)) // wrong session ignored
+        runCurrent()
+
+        assertEquals(5, coordinator.state.value.pkState.scoresByTarget["host"])
+        assertEquals(1, coordinator.state.value.pkState.droppedDuplicates)
+
+        // Local block drops subsequent gifts from guest-a without touching service moderation set.
+        coordinator.toggleLocalBlock("guest-a")
+        live.incomingGifts.emit(g1.copy(id = "gift-2"))
+        runCurrent()
+        assertEquals(5, coordinator.state.value.pkState.scoresByTarget["host"])
+        assertTrue("guest-a" in coordinator.state.value.pkState.blockedLocalIdentities)
+        assertTrue(coordinator.state.value.pkState.mutedServiceIdentities.isEmpty())
+
+        // Sending a gift records locally and emits through adapter.
+        assertTrue(coordinator.sendGift(targetIdentity = "host", points = 5))
+        assertEquals(10, coordinator.state.value.pkState.scoresByTarget["host"])
+        assertEquals(1, live.sentGifts.size)
+
+        // Stop clears PK score and block state.
+        coordinator.stop()
+        assertTrue(coordinator.state.value.pkState.scoresByTarget.isEmpty())
+        assertEquals(0, coordinator.state.value.pkState.droppedDuplicates)
     }
 }
