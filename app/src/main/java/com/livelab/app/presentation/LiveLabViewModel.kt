@@ -9,13 +9,18 @@ import com.livelab.app.adapter.LiveKitLiveSession
 import com.livelab.app.application.LiveSessionCoordinator
 import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.InteractionState
 import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.SessionRole
 import com.livelab.app.domain.SessionState
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.RemoteVideoTrack
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class LiveLabViewModel(application: Application) : AndroidViewModel(application) {
@@ -33,6 +38,22 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
     )
 
     val state: StateFlow<SessionState> = coordinator.state
+    val uiState: StateFlow<SessionState> = coordinator.state
+        .map { it.copy(interactionState = EMPTY_INTERACTION_STATE) }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = coordinator.state.value.copy(interactionState = EMPTY_INTERACTION_STATE),
+        )
+    val interactionState: StateFlow<InteractionState> = coordinator.state
+        .map { it.interactionState }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = coordinator.state.value.interactionState,
+        )
     val previewTrack: StateFlow<LocalVideoTrack?> = liveSession.previewTrack
     val remoteVideoTrack: StateFlow<RemoteVideoTrack?> = liveSession.remoteVideoTrack
     val remoteVideoTracks: StateFlow<List<RemoteVideoTrack>> = liveSession.remoteVideoTracks
@@ -146,5 +167,9 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         liveSession.close()
+    }
+
+    companion object {
+        private val EMPTY_INTERACTION_STATE = InteractionState()
     }
 }

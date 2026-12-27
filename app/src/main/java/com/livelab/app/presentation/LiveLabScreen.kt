@@ -40,11 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livelab.app.R
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
+import com.livelab.app.domain.InteractionState
 import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.MetricSource
 import com.livelab.app.domain.MetricValue
@@ -59,12 +61,14 @@ import com.livelab.app.domain.SessionStatsSnapshot
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.RemoteVideoTrack
+import kotlinx.coroutines.flow.StateFlow
 
 private const val DEFAULT_LIVEKIT_URL = "wss://live-lab-qvxfqksb.livekit.cloud"
 
 @Composable
 fun LiveLabScreen(
     state: SessionState,
+    interactionStateFlow: StateFlow<InteractionState>,
     activeRoom: Room?,
     previewTrack: LocalVideoTrack?,
     remoteVideoTracks: List<RemoteVideoTrack>,
@@ -538,8 +542,8 @@ fun LiveLabScreen(
                         )
                     }
 
-                    ChatMessageList(
-                        messages = state.interactionState.messages,
+                    ChatMessageListContainer(
+                        interactionStateFlow = interactionStateFlow,
                         onRetry = { text, id -> onSendChat(text, id) },
                     )
 
@@ -565,8 +569,8 @@ fun LiveLabScreen(
                         ) {
                             Text(stringResource(R.string.action_send_chat))
                         }
-                        HeartButton(
-                            heartCount = state.interactionState.heartCount,
+                        HeartButtonContainer(
+                            interactionStateFlow = interactionStateFlow,
                             onClick = onSendHeart,
                         )
                     }
@@ -592,6 +596,30 @@ fun LiveLabScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ChatMessageListContainer(
+    interactionStateFlow: StateFlow<InteractionState>,
+    onRetry: (String, String) -> Unit,
+) {
+    val interaction by interactionStateFlow.collectAsStateWithLifecycle()
+    ChatMessageList(
+        messages = interaction.messages,
+        onRetry = onRetry,
+    )
+}
+
+@Composable
+private fun HeartButtonContainer(
+    interactionStateFlow: StateFlow<InteractionState>,
+    onClick: () -> Unit,
+) {
+    val interaction by interactionStateFlow.collectAsStateWithLifecycle()
+    HeartButton(
+        heartCount = interaction.heartCount,
+        onClick = onClick,
+    )
 }
 
 @Composable

@@ -216,6 +216,7 @@ class LiveKitLiveSession(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            Log.w(STATS_TAG, "connectAndPublish failed: ${error.javaClass.simpleName}: ${error.message}")
             Result.failure(error)
         }
     }

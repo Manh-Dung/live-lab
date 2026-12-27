@@ -53,6 +53,9 @@ class GpuGrayscaleVideoProcessor(
     private var colorPreset: ColorPreset = ColorPreset.NONE
 
     @Volatile
+    private var warpStrength: Float = 0f
+
+    @Volatile
     private var faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES
 
     @Volatile
@@ -87,12 +90,14 @@ class GpuGrayscaleVideoProcessor(
     private var oesSkinSmoothLoc: Int = -1
     private var oesTexelSizeLoc: Int = -1
     private var oesColorPresetLoc: Int = -1
+    private var oesWarpLoc: Int = -1
     private var rgbTexMatrixLoc: Int = -1
     private var rgbIntensityLoc: Int = -1
     private var rgbContrastLoc: Int = -1
     private var rgbSkinSmoothLoc: Int = -1
     private var rgbTexelSizeLoc: Int = -1
     private var rgbColorPresetLoc: Int = -1
+    private var rgbWarpLoc: Int = -1
     private var pointColorLoc: Int = -1
     private var pointSizeLoc: Int = -1
 
@@ -139,6 +144,7 @@ class GpuGrayscaleVideoProcessor(
         contrast = config.clampedContrast
         skinSmoothing = config.clampedSkinSmoothing
         colorPreset = config.colorPreset
+        warpStrength = config.clampedWarpStrength
         faceOverlayMode = config.faceOverlayMode
         syncAnalyzerStates()
     }
@@ -214,13 +220,15 @@ class GpuGrayscaleVideoProcessor(
         val activeContrast = contrast
         val activeSmooth = skinSmoothing
         val activePreset = colorPreset
+        val activeWarp = warpStrength
         val mode = if (allowDecorativeAi) faceOverlayMode else FaceOverlayMode.OFF
         val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
         val activePose = currentPoseSnapshot(mode)
         val needsColorGrade = intensity > PASSTHROUGH_EPSILON ||
             kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON ||
             activeSmooth > PASSTHROUGH_EPSILON ||
-            activePreset != ColorPreset.NONE
+            activePreset != ColorPreset.NONE ||
+            kotlin.math.abs(activeWarp) > PASSTHROUGH_EPSILON
         val needsRender = needsColorGrade || activeFace != null || activePose != null
         if (!needsRender || buffer !is VideoFrame.TextureBuffer ||
             context == EGL14.EGL_NO_CONTEXT || looper == null || outputFailed
@@ -240,7 +248,7 @@ class GpuGrayscaleVideoProcessor(
             pool.render(frame) {
                 renderGrayscale(
                     buffer, frame.rotation, intensity, activeContrast, activeSmooth, activePreset,
-                    activeFace, activePose, mode, faceAlpha,
+                    activeWarp, activeFace, activePose, mode, faceAlpha,
                 )
             }
         } catch (error: RuntimeException) {
@@ -327,6 +335,7 @@ class GpuGrayscaleVideoProcessor(
         activeContrast: Float,
         activeSmooth: Float,
         activePreset: ColorPreset,
+        activeWarp: Float,
         snapshot: FaceLandmarkSnapshot?,
         poseSnapshot: PoseTrailSnapshot?,
         overlayMode: FaceOverlayMode,
@@ -342,6 +351,7 @@ class GpuGrayscaleVideoProcessor(
         val skinSmoothLoc = if (isOes) oesSkinSmoothLoc else rgbSkinSmoothLoc
         val texelSizeLoc = if (isOes) oesTexelSizeLoc else rgbTexelSizeLoc
         val colorPresetLoc = if (isOes) oesColorPresetLoc else rgbColorPresetLoc
+        val warpLoc = if (isOes) oesWarpLoc else rgbWarpLoc
         val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(buffer.transformMatrix)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -355,6 +365,7 @@ class GpuGrayscaleVideoProcessor(
         GLES20.glUniform1f(contrastLoc, activeContrast)
         GLES20.glUniform1f(skinSmoothLoc, activeSmooth)
         GLES20.glUniform1f(colorPresetLoc, activePreset.ordinal.toFloat())
+        GLES20.glUniform1f(warpLoc, activeWarp)
         GLES20.glUniform2f(texelSizeLoc, 1f / width.toFloat(), 1f / height.toFloat())
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -767,6 +778,7 @@ class GpuGrayscaleVideoProcessor(
             oesSkinSmoothLoc = created.getUniformLocation("uSkinSmooth")
             oesTexelSizeLoc = created.getUniformLocation("uTexelSize")
             oesColorPresetLoc = created.getUniformLocation("uColorPreset")
+            oesWarpLoc = created.getUniformLocation("uWarpStrength")
             oesShader = created
             return created
         }
@@ -780,6 +792,7 @@ class GpuGrayscaleVideoProcessor(
         rgbSkinSmoothLoc = created.getUniformLocation("uSkinSmooth")
         rgbTexelSizeLoc = created.getUniformLocation("uTexelSize")
         rgbColorPresetLoc = created.getUniformLocation("uColorPreset")
+        rgbWarpLoc = created.getUniformLocation("uWarpStrength")
         rgbShader = created
         return created
     }
@@ -905,8 +918,15 @@ class GpuGrayscaleVideoProcessor(
             uniform float uSkinSmooth;
             uniform vec2 uTexelSize;
             uniform float uColorPreset;
+            uniform float uWarpStrength;
             void main() {
-                vec4 c = texture2D(uTex, vTexCoord);
+                vec2 uv = vTexCoord;
+                if (abs(uWarpStrength) > 0.001) {
+                    vec2 p = uv - 0.5;
+                    float r2 = dot(p, p);
+                    uv = clamp(0.5 + p * (1.0 + uWarpStrength * r2 * 2.0), 0.0, 1.0);
+                }
+                vec4 c = texture2D(uTex, uv);
                 vec3 base = c.rgb;
                 if (uSkinSmooth > 0.001) {
                     float cb = 0.5 - 0.168736 * base.r - 0.331264 * base.g + 0.5 * base.b;
@@ -916,10 +936,10 @@ class GpuGrayscaleVideoProcessor(
                     float mask = mCb * mCr;
                     if (mask > 0.01) {
                         vec2 step2 = uTexelSize * 2.0;
-                        vec3 s0 = texture2D(uTex, vTexCoord + vec2(step2.x, 0.0)).rgb;
-                        vec3 s1 = texture2D(uTex, vTexCoord - vec2(step2.x, 0.0)).rgb;
-                        vec3 s2 = texture2D(uTex, vTexCoord + vec2(0.0, step2.y)).rgb;
-                        vec3 s3 = texture2D(uTex, vTexCoord - vec2(0.0, step2.y)).rgb;
+                        vec3 s0 = texture2D(uTex, uv + vec2(step2.x, 0.0)).rgb;
+                        vec3 s1 = texture2D(uTex, uv - vec2(step2.x, 0.0)).rgb;
+                        vec3 s2 = texture2D(uTex, uv + vec2(0.0, step2.y)).rgb;
+                        vec3 s3 = texture2D(uTex, uv - vec2(0.0, step2.y)).rgb;
                         vec3 d0 = s0 - base;
                         vec3 d1 = s1 - base;
                         vec3 d2 = s2 - base;
@@ -960,8 +980,15 @@ class GpuGrayscaleVideoProcessor(
             uniform float uSkinSmooth;
             uniform vec2 uTexelSize;
             uniform float uColorPreset;
+            uniform float uWarpStrength;
             void main() {
-                vec4 c = texture2D(uTex, vTexCoord);
+                vec2 uv = vTexCoord;
+                if (abs(uWarpStrength) > 0.001) {
+                    vec2 p = uv - 0.5;
+                    float r2 = dot(p, p);
+                    uv = clamp(0.5 + p * (1.0 + uWarpStrength * r2 * 2.0), 0.0, 1.0);
+                }
+                vec4 c = texture2D(uTex, uv);
                 vec3 base = c.rgb;
                 if (uSkinSmooth > 0.001) {
                     float cb = 0.5 - 0.168736 * base.r - 0.331264 * base.g + 0.5 * base.b;
@@ -971,10 +998,10 @@ class GpuGrayscaleVideoProcessor(
                     float mask = mCb * mCr;
                     if (mask > 0.01) {
                         vec2 step2 = uTexelSize * 2.0;
-                        vec3 s0 = texture2D(uTex, vTexCoord + vec2(step2.x, 0.0)).rgb;
-                        vec3 s1 = texture2D(uTex, vTexCoord - vec2(step2.x, 0.0)).rgb;
-                        vec3 s2 = texture2D(uTex, vTexCoord + vec2(0.0, step2.y)).rgb;
-                        vec3 s3 = texture2D(uTex, vTexCoord - vec2(0.0, step2.y)).rgb;
+                        vec3 s0 = texture2D(uTex, uv + vec2(step2.x, 0.0)).rgb;
+                        vec3 s1 = texture2D(uTex, uv - vec2(step2.x, 0.0)).rgb;
+                        vec3 s2 = texture2D(uTex, uv + vec2(0.0, step2.y)).rgb;
+                        vec3 s3 = texture2D(uTex, uv - vec2(0.0, step2.y)).rgb;
                         vec3 d0 = s0 - base;
                         vec3 d1 = s1 - base;
                         vec3 d2 = s2 - base;

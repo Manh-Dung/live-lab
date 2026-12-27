@@ -38,6 +38,12 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
     private var formatDetected: Boolean = false
 
     private var cursor: Double = 0.0
+    private val fftRing: FloatArray = FloatArray(FFT_SIZE)
+    @Volatile
+    private var fftWriteIdx: Int = 0
+    @Volatile
+    var lastBandSampleRateHz: Int = LOOP_RATE
+        private set
 
     @Volatile
     var lastNumBands: Int = 0
@@ -98,8 +104,10 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
 
         // WebRTC APM callbacks carry exactly 10 ms (100 callbacks/sec).
         val bandSampleRate = numFrames * 100.0
+        lastBandSampleRateHz = bandSampleRate.toInt()
         val step = loopLen.toDouble() / bandSampleRate
         val basePos = buffer.position()
+        var ringIdx = fftWriteIdx
 
         if (bytesPerSample == 2) {
             var cur = cursor
@@ -117,8 +125,11 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
                     musicGain = localMusicGain,
                 )
                 buffer.putShort(offset, mixed)
+                fftRing[ringIdx] = mixed.toFloat() / 32768f
+                ringIdx = (ringIdx + 1) and (FFT_SIZE - 1)
             }
             cursor = cur
+            fftWriteIdx = ringIdx
 
             // Apply micGain to upper sub-bands without injecting baseband music.
             for (band in 1 until numBands) {
@@ -174,8 +185,11 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
                     )
                 }
                 buffer.putFloat(offset, mixed)
+                fftRing[ringIdx] = if (int16Range) mixed / 32768f else mixed
+                ringIdx = (ringIdx + 1) and (FFT_SIZE - 1)
             }
             cursor = cur
+            fftWriteIdx = ringIdx
 
             // Apply micGain to upper sub-bands without injecting baseband music.
             for (band in 1 until numBands) {
@@ -194,8 +208,22 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
         }
     }
 
+    /**
+     * Off-callback snapshot copy of the most recent band-0 samples for FFT visualization.
+     */
+    fun copyRecentSamples(dst: FloatArray): Int {
+        val count = minOf(dst.size, FFT_SIZE)
+        val writePos = fftWriteIdx
+        val start = (writePos - count + FFT_SIZE) and (FFT_SIZE - 1)
+        for (i in 0 until count) {
+            dst[i] = fftRing[(start + i) and (FFT_SIZE - 1)]
+        }
+        return count
+    }
+
     companion object {
         const val NAME = "livelab-mixer"
+        const val FFT_SIZE = 256
         private const val LOOP_RATE = 16000
     }
 }

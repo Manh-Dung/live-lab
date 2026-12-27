@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val state by viewModel.state.collectAsStateWithLifecycle()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
             val previewTrack by viewModel.previewTrack.collectAsStateWithLifecycle()
             val remoteVideoTracks by viewModel.remoteVideoTracks.collectAsStateWithLifecycle()
             val activeRoom by viewModel.activeRoom.collectAsStateWithLifecycle()
@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 LiveLabScreen(
                     state = state,
+                    interactionStateFlow = viewModel.interactionState,
                     activeRoom = activeRoom,
                     previewTrack = previewTrack,
                     remoteVideoTracks = remoteVideoTracks,

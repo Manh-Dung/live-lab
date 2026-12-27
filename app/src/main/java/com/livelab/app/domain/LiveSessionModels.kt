@@ -62,6 +62,7 @@ data class EffectConfig(
     val contrast: Float = DEFAULT_CONTRAST,
     val skinSmoothing: Float = 0f,
     val colorPreset: ColorPreset = ColorPreset.NONE,
+    val warpStrength: Float = 0f,
 ) {
     val clampedIntensity: Float
         get() = grayscaleIntensity.coerceIn(0f, 1f)
@@ -72,10 +73,15 @@ data class EffectConfig(
     val clampedSkinSmoothing: Float
         get() = skinSmoothing.coerceIn(0f, 1f)
 
+    val clampedWarpStrength: Float
+        get() = warpStrength.coerceIn(MIN_WARP, MAX_WARP)
+
     companion object {
         const val MIN_CONTRAST = 0.5f
         const val MAX_CONTRAST = 1.8f
         const val DEFAULT_CONTRAST = 1.0f
+        const val MIN_WARP = -0.5f
+        const val MAX_WARP = 0.5f
     }
 }
 

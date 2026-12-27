@@ -207,7 +207,7 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
   - **Planar `band == 0` (sau khi sửa)**: **`rms = 0.11522`** (~`30×`), **`peak = 0.31478`** (không vỡ tiếng/clipping), đỉnh **`-35.6 dB`** (**`+49.5 dB`** so với bản interleaved).
 - Đã kiểm thử `AudioMixModelsTest` (bao gồm `band == 0` planar + `micGain = 0` trên band trên), `lintDebug` và `assembleDebug` đạt; đã tắt Development token server sau buổi thử.
 - Chưa chạy: đo độ trôi đồng hồ hình-tiếng sau 15 phút bằng xung âm + chớp sáng, đo phổ thuần khi `Micro: 0%` và FFT điều khiển hiệu ứng theo nhạc.
-- **Ghi chú gộp phiên 30 phút ngày 27/12/2026 (`live-lab-10h-s7`):** đã chạy xuyên suốt 30,5 phút (`88.222.560` mẫu audio nhận, `concealed = 20.532` ≈ `0,023%`, `lost = 21`, `jitter = 2 ms`) và phát đủ 3 xung chớp sáng + bíp `1 kHz` tại `t = 0 / 15 / 30 phút`. Do không ghi file media để giữ quyền riêng tư mặc định, **chưa đo số ms lệch giữa xung âm và chớp sáng** ở đầu/cuối phiên.
+- **Ghi chú gộp phiên 30 phút ngày 27/12/2026 (`live-lab-10h-s7`):** đã chạy xuyên suốt 30,5 phút (`88.222.560` mẫu audio nhận, `concealed = 20.532` ≈ `0,023%`, `lost = 21`, `jitter = 2 ms`) và phát đủ 3 xung chớp sáng + bíp `1 kHz` tại `t = 0 / 15 / 30 phút`. Do không ghi file media để giữ quyền riêng tư mặc định, **chưa đo số ms lệch giữa xung âm và chớp sáng** ở đầu/cuối phiên. Đã bổ sung script đo ngoại tuyến `scripts/av_sync_measure.py` (dùng `ffmpeg signalstats` + `silencedetect`, không bật lưu mặc định) và kiểm chứng trên clip giả lập lệch `+67,0 ms` (đo ra đúng `delta_ms: 0.04 -> 67.04`, `drift_ms: 67.0`).
 
 ## Chặng 8. Tương tác và phân quyền
 
@@ -415,7 +415,36 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Điều phối (`LiveSessionCoordinator.kt`): tiêm đồng hồ đơn điệu (`clockMs`); cộng dồn thả tim cục bộ và gom gửi tối đa 4 đợt/giây theo cửa sổ cố định `250 ms`; gom cập nhật chat đến theo lô `100 ms` với hàng đợi hữu hạn `64` tin; lập lịch tự hết hạn `30 s` ngay cả khi phòng im lặng; hủy toàn bộ job chờ khi rời phòng.
 - Giao nhận chat (`LiveLabScreen.kt`, `strings.xml`): hiển thị `Đang gửi` và nút `Thử lại` khi gửi lỗi, dùng lại cùng `id`.
 - Kiểm thử bằng đồng hồ giả (`InteractionModelsTest`, `LiveSessionCoordinatorTest`): đạt **`50/50`** unit test (4 test mới cho 20 lần thả tim/giây, bão 100 tin chat + hết hạn im lặng + gói phiên cũ, lỗi gửi chat + thử lại cùng ID, và chống trùng theo `(sessionId, sender, id)` + bỏ gói sai). `lintDebug` `0` lỗi / `8` cảnh báo, `assembleDebug` đạt.
-- **Cập nhật 27/12/2026:** đã tách `ChatMessageList` (dùng `key(msg.id)`) và `HeartButton` thành composable riêng trong `LiveLabScreen.kt` để cô lập cập nhật danh sách chat/đếm tim khỏi `VideoPreview`; `testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt. Chưa đo số lần recomposition thực tế bằng Layout Inspector / Perfetto trên máy thật khi bão chat (và xác minh topic `livelab-interaction` đã xong ở `10E`).
+- **Cập nhật 27/12/2026:** đã tách `ChatMessageList` (dùng `key(msg.id)`) và `HeartButton` thành composable riêng trong `LiveLabScreen.kt` để cô lập cập nhật danh sách chat/đếm tim khỏi `VideoPreview`; `testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt. Đã bổ sung chế độ `--storm-rate 100 --storm-sec 10` vào `scripts/interaction_probe.py`.
+- **Kết quả đo bão chat live ngày 27/12/2026 (`live-lab-10d`, bản `debug`, Redmi Note 9 Pro `joyeuse` `Host (Phát)` `VP8`, `scripts/interaction_probe.py livelab-1e9sx3 live-lab-10d 2 --storm-rate 100 --storm-sec 10` gửi đủ `1.000` tin ở tốc độ thực `100,0 tin/s` trong `10,0 s`, đã `force-stop` app giải phóng camera và tắt lại Development Token Server):**
+
+| Chỉ số (`dumpsys gfxinfo com.livelab.app`) | Nền 10 s | Bão chat `100,0 tin/s × 10 s` | Chênh |
+|---|---:|---:|---:|
+| Tổng khung UI render | `273` | `299` | `+26` |
+| **Janky frames** | **`41 (15,02%)`** | **`138 (46,15%)`** | **`+31,13 đpt`** |
+| Janky frames (legacy) | `17 (6,23%)` | `128 (42,81%)` | `+36,58 đpt` |
+| UI frame time p50 | `14 ms` | `15 ms` | `+1 ms` |
+| **UI frame time p90 / p95 / p99** | `16 / 21 / 113 ms` | **`101 / 109 / 121 ms`** | **`+85 / +88 / +8 ms`** |
+| **Slow UI thread** | **`30`** | **`121`** | **`+91`** |
+| Missed Vsync | `0` | `42` | `+42` |
+| GPU frame time p50 / p95 / p99 | `6 / 7 / 8 ms` | `6 / 8 / 9 ms` | `+0..1 ms` |
+| Video `LiveLabStats` (`HOST_LOCAL`) | `540×960`, `30 FPS` | **`540×960`, `29–30 FPS`, `1644,6–1792,4 kbps`, `lost=0`, `thermal=NORMAL`** | không ảnh hưởng |
+
+  - **Nhận xét:** đường video và GPU gần như không bị ảnh hưởng (`29–30 FPS`, `lost=0`, GPU `6/8/9 ms`). Tuy nhiên, trên bản `debug`, **UI thread bị nghẽn rõ rệt** (`Slow UI thread: 30 -> 121`, `Janky frames: 15,02% -> 46,15%`, **`p90 = 101 ms`** trùng sát chu kỳ gom lô `CHAT_BATCH_MS = 100 ms`).
+  - **Tối ưu cô lập state & đối chiếu bản `release` ngày 27/12/2026 (`LiveLabViewModel.kt`, `MainActivity.kt`, `LiveLabScreen.kt`):** tách `uiState` (loại `interactionState`, `distinctUntilChanged`) và `interactionState` thành hai `StateFlow` riêng, đưa `collectAsStateWithLifecycle()` vào `ChatMessageListContainer` / `HeartButtonContainer` để `LiveLabScreen` gốc không recompose khi bão chat. Đã đạt `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`. Kết quả `1.000` tin ở `100,0 tin/s × 10,0 s` trên cùng máy Redmi Note 9 Pro (đã `force-stop` giải phóng camera và tắt lại Development Token Server):
+
+| Chỉ số (`dumpsys gfxinfo com.livelab.app`) | `debug` gốc (nền / bão) | `debug` sau tách state (bão) | **`release` sau tách state (nền / bão)** |
+|---|---:|---:|---:|
+| Tổng khung UI render | `273` / `299` | `361` | **`302` / `426`** |
+| **Janky frames** | `41 (15,02%)` / `138 (46,15%)` | `136 (37,67%)` | **`12 (3,97%)` / `92 (21,60%)`** |
+| UI frame time p50 | `14` / `15 ms` | `14 ms` | **`11` / `11 ms`** |
+| **UI frame time p90 / p95 / p99** | `16/21/113` / **`101/109/121 ms`** | **`57/73/113 ms`** | **`13/15/38` / `28/31/42 ms`** |
+| **Missed Vsync** | `0` / `42` | `29` | **`0` / `0`** |
+| Slow UI thread | `30` / `121` | `126` | **`10` / `90`** |
+| GPU frame time p50 / p95 / p99 | `6/7/8` / `6/8/9 ms` | `6/8/13 ms` | **`6/7/8` / `6/8/11 ms`** |
+| Video `LiveLabStats` (`HOST_LOCAL`) | `540×960`, `29–30 FPS` | `720×1280`, `30–31 FPS` | **`720×1280`, `29–31 FPS`, `lost=0`, `thermal=NORMAL`** |
+
+  - **Kết luận 10D:** tách `uiState`/`interactionState` giảm `p90` `-43,6%` (`101 -> 57 ms`) và `p95` `-33,0%` (`109 -> 73 ms`) ngay trên `debug`; kết hợp bản `release` đưa **`p90` xuống `28 ms` (`-72,3%`)**, **`p95` xuống `31 ms` (`-71,6%`)**, **`p99` xuống `42 ms` (`-65,3%`)**, **`Missed Vsync = 0`** ngay giữa bão chat `100 tin/s`. Video `720×1280` ổn định `29–31 FPS`, `lost=0`. Ghi chú phụ: đã thêm 1 dòng log ngoại lệ an toàn `connectAndPublish failed` trong `LiveKitLiveSession.kt` (không ghi token/secret).
 
 ### Chặng 10E. Viewer native và vai trò (P1)
 
@@ -633,7 +662,11 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 
   - Chi phí GPU của 3 preset màu (`4,760–5,478 ms` p50) tương đương các shader 1-pass khác (`C1_gray`/`C2_contrast`/`C3_skin`). Đã nối chip chọn `Gốc` / `Ấm` / `Lạnh` / `Vintage` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity`, `LiveLabScreen` (`testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt) và xác nhận trực quan đạt (`ok`) trên camera xem trước Redmi Note 9 Pro ngày 27/12/2026 (bản `6d2d768`).
   - **Bóng chuyển động (`afterimage`) trên pose trail ngày 27/12/2026:** thêm tối đa `AFTERIMAGE_COUNT = 4` chấm mờ dần (alpha `0.12..0.42`, kích thước `1.4..2.8× lineW`) ngay trong `drawSingleTrail` (`GpuGrayscaleVideoProcessor.kt`), tái dùng `trailVertices`, không thêm FBO/texture/cấp phát. `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `GpuOutputTest` trên Redmi Note 9 Pro (Adreno 618) đạt **`OK (4 tests)`** (`B_pass` p50 `0,391–0,478 ms`, `C1–C6` p50 `2,547–6,690 ms`, không hồi quy), và xác nhận trực quan đạt (`ok`) khi vung tay trên chế độ **`Vệt tay`**. Chưa đo tách riêng `drawSingleTrail` với `PoseTrailSnapshot` tổng hợp.
-- Chưa làm trong 10I: biến dạng lưới, 3D LUT texture từ tệp `.cube`, phân vùng người/thay nền, FFT theo nhạc và đo đối chiếu GPUPixel.
+- Chưa làm trong 10I: phân vùng người/thay nền (dự kiến dùng `ImageSegmenter` sẵn có trong `tasks-vision:0.10.33` kèm `selfie_segmenter.tflite` Apache-2.0 khi tải model) và đo đối chiếu thực nghiệm GPUPixel (chỉ mới đối chiếu tài liệu kiến trúc).
+  - **Mở rộng P2 ngày 27/12/2026 (`EffectExtras.kt`, `MixerCapturePostProcessor.kt`, `GpuGrayscaleVideoProcessor.kt`):**
+    - **3D LUT `.cube`:** thêm `CubeLut.parseCube(text)` thuần Kotlin (đóng gói atlas 2D RGBA `(N*N) × N` tương thích GLES 2.0 không cần `sampler3D`, kèm kiểm thử `EffectExtrasTest`).
+    - **FFT theo nhịp nhạc (an toàn real-time):** `MixerCapturePostProcessor` ghi vòng `FloatArray(256)` **không lock/alloc/FFT trong callback** (`copyRecentSamples`), còn `AudioSpectrum.analyzeBands` (radix-2 Cooley-Tukey thuần) chạy ngoài callback âm thanh.
+    - **Biến dạng lưới (radial warp):** thêm `warpStrength` (`-0.5..0.5`, mặc định `0f`) vào `EffectConfig` và uniform `uWarpStrength` ngay trong 1-pass shader `OES`/`RGB` (bỏ qua sớm khi `abs(uWarpStrength) <= 0.001`). Đã xác minh biên dịch và chạy `GpuOutputTest` trên Redmi Note 9 Pro (`OK (4 tests)`, `9,801 s`).
 
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 
@@ -655,7 +688,11 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - **Kiểm chứng quyền điều hành phía dịch vụ (`SERVICE_MODERATE`) ngày 27/12/2026 (`live-lab-10j-mod`, API key tạm `temp-10j-mod` ký HS256 bằng `crypto.subtle` trong trình duyệt, không lưu secret/token ra đĩa hay log, đã xóa phòng và xóa/thu hồi key tạm ngay sau thử nghiệm):**
   - Token thường (`roomAdmin: false`, `roomJoin: true`): `CreateRoom`, `ListParticipants`, `RemoveParticipant`, `MutePublishedTrack` đều bị từ chối với **HTTP `401` (`{"code":"unauthenticated","msg":"permissions denied"}`)**.
   - Token điều hành (`roomAdmin: true`, `roomCreate: true`): `CreateRoom` trả **HTTP `200`** (`RM_tgtHxJP8FQJh`), `ListParticipants` trả **HTTP `200`**, `RemoveParticipant` và `MutePublishedTrack` (với `victim-10j` không tồn tại) vượt qua bước kiểm tra quyền và trả **HTTP `404` (`{"code":"not_found","msg":"participant does not exist"}`)**, `DeleteRoom` trả **HTTP `200`**.
-  - Xác nhận tách biệt rõ `LOCAL_BLOCK` (cục bộ, không gọi dịch vụ) và `SERVICE_MODERATE` (LiveKit Cloud thực thi quyền trên Twirp `RoomService`). Chưa chạy ca kick/mute trực tiếp một người phát đang kết nối thật.
+  - **Kiểm chứng trực tiếp trên người phát đang kết nối thật (`live-lab-10j-live`, 27/12/2026):** tạo API key tạm `temp-10j-live`, truyền qua clipboard rồi xóa ngay (`pbcopy`), kết nối `mac-victim-10j` (`livekit` Python SDK) phát track video thật (`TR_VCyAToEG2Pe6WT`, `muted_before=False`):
+    - Token thường (`roomAdmin: false`): `MutePublishedTrack` và `RemoveParticipant` bị từ chối **HTTP `401` (`permissions denied`)**.
+    - Token điều hành (`roomAdmin: true`, `roomCreate: true`): `ListParticipants` **HTTP `200` (`count=1`)**; `MutePublishedTrack` **HTTP `200`** (`resp_muted=True`, `victim_pub_muted=True`, `victim` nhận sự kiện `track_muted`); `RemoveParticipant` **HTTP `200`** (`victim` nhận sự kiện `disconnected`, `reason: "4"` / `PARTICIPANT_REMOVED`); `DeleteRoom` **HTTP `200`**.
+    - Đã xóa phòng và thu hồi vĩnh viễn `temp-10j-live` trên LiveKit Cloud.
+  - Xác nhận tách biệt rõ `LOCAL_BLOCK` (cục bộ, không gọi dịch vụ) và `SERVICE_MODERATE` (LiveKit Cloud thực thi quyền trên Twirp `RoomService`).
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
