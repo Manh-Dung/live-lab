@@ -41,6 +41,7 @@ class LiveSessionCoordinator(
     private val effectControl: EffectControl = EffectControl { },
     private val scope: CoroutineScope,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val onEventLog: (String) -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val interactionPolicy = InteractionPolicy()
@@ -263,6 +264,7 @@ class LiveSessionCoordinator(
             )
         }
         _state.value = current.copy(isMicMuted = nextMuted)
+        onEventLog("t=${clockMs()} sid=${current.sessionId} mic_muted=$nextMuted")
     }
 
     fun setGrayscaleIntensity(intensity: Float) {
@@ -518,6 +520,7 @@ class LiveSessionCoordinator(
 
     private suspend fun handleExternalEvent(event: SessionEvent) {
         if (event is SessionEvent.Disconnected) {
+            onEventLog("t=${clockMs()} sid=${event.sessionId} event=DISCONNECTED reason=${event.reason ?: "none"}")
             endSession(event.reason, null, event.sessionId)
             return
         }
@@ -526,8 +529,10 @@ class LiveSessionCoordinator(
             val current = _state.value
             if (event is SessionEvent.Reconnecting && current.phase == SessionPhase.LIVE) {
                 _state.value = current.copy(phase = SessionPhase.RECONNECTING)
+                onEventLog("t=${clockMs()} sid=${event.sessionId} event=RECONNECTING mic_muted=${current.isMicMuted}")
                 null
             } else if (event is SessionEvent.Reconnected && current.phase == SessionPhase.RECONNECTING) {
+                onEventLog("t=${clockMs()} sid=${event.sessionId} event=RECONNECTED_START mic_muted=${current.isMicMuted}")
                 current.isMicMuted
             } else {
                 null
@@ -546,8 +551,10 @@ class LiveSessionCoordinator(
                         error = null,
                         interactionState = current.interactionState.copy(hasReconnectGap = true),
                     )
+                    onEventLog("t=${clockMs()} sid=${event.sessionId} event=RECONNECTED_LIVE mic_muted=${current.isMicMuted}")
                     false
                 } else {
+                    onEventLog("t=${clockMs()} sid=${event.sessionId} event=RECONNECTED_FAIL")
                     true
                 }
             }
@@ -580,6 +587,7 @@ class LiveSessionCoordinator(
             interactionPolicy.reset()
             pkScoreLedger.reset()
             _state.value = _state.value.copy(phase = SessionPhase.STOPPING)
+            onEventLog("t=${clockMs()} sid=${expectedId ?: _state.value.sessionId} phase=STOPPING detail=${detail ?: "none"} err=${error?.name ?: "none"}")
             pending
         }
         // STOPPING prevents reuse while the adapter detaches the old resources.
@@ -588,8 +596,9 @@ class LiveSessionCoordinator(
             liveSession.stop()
         } finally {
             mutex.withLock {
+                val finalPhase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED
                 _state.value = _state.value.copy(
-                    phase = if (error != null) SessionPhase.ERROR else SessionPhase.STOPPED,
+                    phase = finalPhase,
                     interactionState = InteractionState(),
                     pkState = PkScoreState(),
                     participants = emptyList(),
@@ -599,6 +608,7 @@ class LiveSessionCoordinator(
                     statusDetail = detail,
                     error = error,
                 )
+                onEventLog("t=${clockMs()} sid=${expectedId ?: _state.value.sessionId} phase=${finalPhase.name} detail=${detail ?: "none"} err=${error?.name ?: "none"}")
             }
         }
     }

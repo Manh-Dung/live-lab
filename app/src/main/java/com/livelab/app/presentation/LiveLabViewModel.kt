@@ -2,8 +2,13 @@ package com.livelab.app.presentation
 
 import android.app.Application
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.livelab.app.adapter.AndroidSessionAccess
 import com.livelab.app.adapter.LiveKitLiveSession
 import com.livelab.app.application.LiveSessionCoordinator
@@ -29,13 +34,30 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         context = application.applicationContext,
         scope = viewModelScope,
     )
+    private val eventLogFile = File(application.applicationContext.filesDir, EVENT_LOG_FILE)
+    private val eventLogLock = Any()
     private val coordinator = LiveSessionCoordinator(
         access = access,
         liveSession = liveSession,
         effectControl = liveSession,
         scope = viewModelScope,
         clockMs = { SystemClock.elapsedRealtime() },
+        onEventLog = ::recordEvent,
     )
+
+    private fun recordEvent(entry: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+        val line = "$stamp $entry"
+        Log.i(EVENT_LOG_TAG, line)
+        synchronized(eventLogLock) {
+            runCatching {
+                if (eventLogFile.exists() && eventLogFile.length() > MAX_EVENT_LOG_BYTES) {
+                    eventLogFile.writeText("")
+                }
+                eventLogFile.appendText("$line\n")
+            }
+        }
+    }
 
     val state: StateFlow<SessionState> = coordinator.state
     val uiState: StateFlow<SessionState> = coordinator.state
@@ -171,5 +193,8 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
 
     companion object {
         private val EMPTY_INTERACTION_STATE = InteractionState()
+        private const val EVENT_LOG_TAG = "LiveLab10C"
+        private const val EVENT_LOG_FILE = "session_events.log"
+        private const val MAX_EVENT_LOG_BYTES = 65_536L
     }
 }

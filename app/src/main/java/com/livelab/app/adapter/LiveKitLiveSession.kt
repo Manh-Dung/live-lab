@@ -277,10 +277,18 @@ class LiveKitLiveSession(
         val localVideo = checkNotNull(videoTrack) { "Missing video track" }
         val localAudio = checkNotNull(audioTrack) { "Missing audio track" }
 
-        val videoPubs = currentRoom.localParticipant.videoTrackPublications
-        val audioPubs = currentRoom.localParticipant.audioTrackPublications
-        val hasVideo = videoPubs.any { it.second === localVideo }
-        val hasAudio = audioPubs.any { it.second === localAudio }
+        // Wait briefly for SDK full-reconnect track republishing before failing reconciliation.
+        var hasVideo = false
+        var hasAudio = false
+        repeat(RECONCILE_MAX_ATTEMPTS) { attempt ->
+            check(activeSessionId == sessionId && room === currentRoom) { "Stale session" }
+            hasVideo = currentRoom.localParticipant.videoTrackPublications.any { it.second === localVideo }
+            hasAudio = currentRoom.localParticipant.audioTrackPublications.any { it.second === localAudio }
+            if (hasVideo && hasAudio) return@repeat
+            if (attempt < RECONCILE_MAX_ATTEMPTS - 1) {
+                kotlinx.coroutines.delay(RECONCILE_RETRY_DELAY_MS)
+            }
+        }
         check(hasVideo && hasAudio) {
             "Track mismatch after reconnect (video=$hasVideo, audio=$hasAudio)"
         }
@@ -392,11 +400,12 @@ class LiveKitLiveSession(
         }
 
         runQuietly { videoProcessor.release() }
-        runQuietly { localVideo?.dispose() }
-        runQuietly { localAudio?.dispose() }
-        // Explicit disconnect permits a retry inside release() if disconnect throws.
+        // Disconnect and release the room BEFORE disposing tracks so in-flight RTCEngine
+        // reconnect/republish coroutines cannot touch a disposed MediaStreamTrack.
         runQuietly { currentRoom?.disconnect() }
         runQuietly { currentRoom?.release() }
+        runQuietly { localVideo?.dispose() }
+        runQuietly { localAudio?.dispose() }
         _frameInfo.value = null
     }
 
@@ -663,6 +672,8 @@ class LiveKitLiveSession(
         private const val MAX_SPLIT_REMOTE_TRACKS = 2
         private const val STATS_TAG = "LiveLabStats"
         private const val STATS_INTERVAL_MS = 1_000L
+        private const val RECONCILE_MAX_ATTEMPTS = 10
+        private const val RECONCILE_RETRY_DELAY_MS = 200L
         const val CAPTURE_WIDTH = 1280
         const val CAPTURE_HEIGHT = 720
         const val CAPTURE_FPS = 30

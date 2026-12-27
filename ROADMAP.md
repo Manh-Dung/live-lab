@@ -401,7 +401,15 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Thu hồi quyền `CAMERA` khi đang xem trước (`pm revoke`): Android dừng tiến trình, mở lại về `Nghỉ | Cấp quyền`, `Active Camera Clients: []`.
 - Từ chối quyền lần đầu -> nút giữ nguyên `Cấp quyền`. Từ chối lần 2 (vĩnh viễn trên Android 12) -> nút tự đổi sang `Mở Cài đặt`. Bấm `Mở Cài đặt` mở đúng `com.miui.securitycenter/com.miui.appmanager.ApplicationsDetailsActivity`. Cấp lại quyền rồi `ON_RESUME` -> tự xóa cờ và hiển thị lại `Mở xem trước | Vào phòng`.
 - Lưu ý về đóng Activity bằng `KEYCODE_BACK`: khi bật cả `Kính ảo` và `Vệt tay`, `ps -T` thấy `[livelab-face-ai, livelab-pose-ai, LiveLabOutput-0/1/2]`. Sau `KEYCODE_BACK`, camera về `[]` và 3 luồng `LiveLabOutput` đã tắt hết, nhưng Android 12 chỉ đưa root launcher Activity sang `paused` (`visible=false`) thay vì gọi `finish()`/`onCleared()`, nên hai luồng AI vẫn chờ theo vòng đời Activity cho tới khi bị hủy hẳn.
-- Chưa thử trên thiết bị thật: cuộc gọi đến, đổi tai nghe, mất mạng ngắn / mất hẳn, đổi Wi-Fi sang 4G và dừng giữa lúc SDK đang nối lại.
+- **Bug crash thực tế phát hiện & đã sửa ngày 27/12/2026 (`live-lab-10c`, Redmi Note 9 Pro `joyeuse`):**
+  - **Tái hiện lần đầu (`21:11:16.645 -> .674`):** thêm logger bền `files/session_events.log` + tag `LiveLab10C` (`LiveSessionCoordinator.kt`, `LiveLabViewModel.kt`, không ghi token/secret). Khi tắt/bật Wi-Fi ngắn, `RECONNECTED_START` -> `2 ms` sau `reconcileAfterReconnect` báo `RECONNECTED_FAIL` (`PUBLISH_FAILED`) -> `stop()` gọi `localVideo?.dispose()` / `localAudio?.dispose()` **trước** `currentRoom?.disconnect()` -> **`IllegalStateException: MediaStreamTrack has been disposed`** trong `RTCEngine.createSenderTransceiver`.
+  - **Sửa trong `LiveKitLiveSession.kt`:** (1) `reconcileAfterReconnect` chờ tối đa `10 × 200 ms = 2 s` để SDK republish xong track sau full reconnect; (2) `stop()` gọi `currentRoom?.disconnect()` và `currentRoom?.release()` **trước** khi dispose `localVideo`/`localAudio`. Đã pass `testDebugUnitTest`, `lintDebug`, `assembleDebug`.
+- **Kết quả kiểm thử lại từ `files/session_events.log` (`27/12/2026`, `Development token server` đã tắt lại `OFF`, `CRASH BUFFER` trống, `Active Camera Clients:` trống):**
+  - **Bước 1 (rớt Wi-Fi ngắn, giữ `Tắt micro`):** `21:15:32.033 mic_muted=true` -> `21:15:48.025 RECONNECTING mic_muted=true` -> `21:15:48.716 RECONNECTED_START` -> `21:15:48.921 RECONNECTED_LIVE mic_muted=true` (`205 ms` reconcile, trước đó ở `sid=1` unmuted là `260 ms`) — **Đạt**.
+  - **Bước 2 (dừng giữa lúc đang nối lại):** `21:16:17.213 RECONNECTING` -> `21:16:24.475 STOPPING` -> `21:16:24.681 STOPPED detail=none err=none` (`206 ms`, không crash, không tự phát lại) — **Đạt**.
+  - **Bước 3 (mất mạng ~28,8 s):** `21:17:06.777 sid=2 RECONNECTING mic_muted=true` -> `21:17:35.589 RECONNECTED_START` -> `21:17:36.001 RECONNECTED_LIVE mic_muted=true` (`412 ms` reconcile, tự phục hồi sạch) — **Đạt**.
+  - **Bước 6 (tai nghe/BT) & ra nền:** người dùng xác nhận đạt, không crash; `21:19:58.327 STOPPING detail=backgrounded` -> `21:19:59.123 STOPPED detail=backgrounded err=none`. `exit-info` không có crash mới sau bản sửa (chỉ còn crash cũ lúc `21:11:16.692`).
+- Chưa thử trên thiết bị thật: **bước 4** (chuyển Wi-Fi sang 4G) và **bước 5** (cuộc gọi đến).
 
 ### Chặng 10D. Chat, tim và điều phối sự kiện (P1)
 
