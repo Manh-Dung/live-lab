@@ -527,7 +527,29 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 **Tiến độ bước đầu 27/12/2026 (chưa commit):**
 - Đã thêm tham số `contrast` (`0.5–1.8`, mặc định `1.0`) vào `EffectConfig` và uniform `uContrast` ngay trong cùng một lượt GLSL fragment shader (cả `OES` và `RGB`, không thêm FBO, texture hay dependency mới). Khi `grayscale=0` và `contrast=1.0` giữ nguyên đường passthrough.
 - Đã nối `setContrast` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity` và thanh trượt `Tương phản (GPU)` trên `LiveLabScreen`. `testDebugUnitTest` (`60/60`), `lintDebug`, `assembleDebug` đạt.
-- Chưa làm trong 10I: làm mịn da, biến dạng lưới, LUT màu đầy đủ, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPU/GPUPixel trên bài nhảy 60 giây.
+- **Shader làm mịn da nhẹ (bilateral 4-tap có mặt nạ YCbCr, commit chưa tạo):**
+  - Thêm `skinSmoothing` (`0.0–1.0`, mặc định `0.0`, giữ nguyên thứ tự tham số cũ của `EffectConfig` để không vỡ caller vị trí) và uniform `uSkinSmooth` + `uTexelSize` trong cùng một lượt GLSL (`OES` & `RGB`, bỏ qua sớm khi `uSkinSmooth <= 0.001` hoặc ngoài vùng da `mask <= 0.01`).
+  - Nối thanh trượt `Làm mịn da (GPU)` trên `LiveLabScreen`.
+  - Benchmark `GpuOutputTest` trên Redmi Note 9 Pro (`joyeuse`, Adreno 618, `960 × 540`, làm nóng 8 frame + 40 mẫu/lượt, **`OK (4 tests)`**, `decoded=67 first=[145, 23, 128, 90] last=[145, 78, 128, 90]`):
+
+| Lượt | `B_pass` p50 / p95 (ms) | `C1_gray` p50 / p95 (ms) | `C2_contrast` p50 / p95 (ms) | `C3_skin` p50 / p95 (ms) |
+|---|---:|---:|---:|---:|
+| 0 | `0,398 / 2,151` | `6,457 / 8,108` | `6,481 / 7,736` | `5,402 / 6,937` |
+| 1 | `0,467 / 1,278` | `5,086 / 6,285` | `4,889 / 6,492` | `6,157 / 7,682` |
+| 2 | `0,559 / 1,097` | `6,228 / 7,824` | `5,820 / 8,131` | `5,823 / 6,872` |
+
+  - Ghi chú đo: `C3_skin` chạy trên khung tổng hợp đỏ/xanh (ngoài vùng màu da) nên nhánh `early-skip` được kích hoạt; đã unroll trực tiếp 4 mẫu bilateral vào `main()` (bỏ helper/mảng/vòng lặp) để an toàn trên GLSL ES 1.00.
+  - **Kiểm chứng live camera thật ngày 27/12/2026 (`live-lab-10i-live`, Redmi Note 9 Pro camera trước `1280×720 OES` có mặt/da thật -> Mac Chromium `meet.livekit.io`, `Tắt AR`, `grayscale=0%`, tắt mic 2 đầu, đã tắt lại Development Token Server):**
+
+| Chế độ (cùng phiên, `720×1280`, `VP8`) | FPS nhận (Mac) | Bitrate (kbps) | `mean RGB` (Mac) | Jitter / Mất / Bỏ |
+|---|---:|---:|---|---|
+| `baseline` (`contrast=100%, smooth=0%`) | `13,49` | `1192,5` | `109,9 / 100,8 / 94,2` | `6 ms / 0 / 0` |
+| `contrast=166%, smooth=0%` | `15,48` | `2573,3` | `95,9 / 77,3 / 65,8` | `10 ms / 0 / 0` |
+| `contrast=166%, smooth=85%` (vùng mặt/da thật) | `15,25` | `2458,5` | `92,9 / 74,6 / 64,4` | `17 ms / 0 / 0` |
+
+  - Xác nhận bằng ảnh chụp thật trên Redmi và `inbound-rtp` phía Mac: `contrast=166%` đổi rõ độ tương phản, `skinSmoothing=85%` làm mịn da và giữ nét mắt/lông mày, không tụt FPS, `0` mất gói, `0` khung bỏ, `thermal=NORMAL`, không phát lại track. (Giới hạn ~`13–17 FPS` đến từ phơi sáng camera trước trong nhà; vẫn ghi nhận `box-adb` dọn camera về `[]` sau `force-stop`.)
+  - Ghi chú thử nghiệm camera sau lúc ống kính bị che/tối (`rgb=1/1/1`): khi tăng `contrast=166%` hình bị kẹp về `0,0` (`28,3 kbps`), là hành vi đúng của phép tương phản.
+- Chưa làm trong 10I: biến dạng lưới, LUT màu đầy đủ, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel trên bài nhảy 60 giây.
 
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 
