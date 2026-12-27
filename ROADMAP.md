@@ -207,6 +207,7 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
   - **Planar `band == 0` (sau khi sửa)**: **`rms = 0.11522`** (~`30×`), **`peak = 0.31478`** (không vỡ tiếng/clipping), đỉnh **`-35.6 dB`** (**`+49.5 dB`** so với bản interleaved).
 - Đã kiểm thử `AudioMixModelsTest` (bao gồm `band == 0` planar + `micGain = 0` trên band trên), `lintDebug` và `assembleDebug` đạt; đã tắt Development token server sau buổi thử.
 - Chưa chạy: đo độ trôi đồng hồ hình-tiếng sau 15 phút bằng xung âm + chớp sáng, đo phổ thuần khi `Micro: 0%` và FFT điều khiển hiệu ứng theo nhạc.
+- **Ghi chú gộp phiên 30 phút ngày 27/12/2026 (`live-lab-10h-s7`):** đã chạy xuyên suốt 30,5 phút (`88.222.560` mẫu audio nhận, `concealed = 20.532` ≈ `0,023%`, `lost = 21`, `jitter = 2 ms`) và phát đủ 3 xung chớp sáng + bíp `1 kHz` tại `t = 0 / 15 / 30 phút`. Do không ghi file media để giữ quyền riêng tư mặc định, **chưa đo số ms lệch giữa xung âm và chớp sáng** ở đầu/cuối phiên.
 
 ## Chặng 8. Tương tác và phân quyền
 
@@ -558,6 +559,30 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Bổ sung ba lượt A cùng cấu hình và các lượt B–E ở mục 11 của tài liệu kiến trúc. Đo ít nhất 10 mẫu độ trễ đầu cuối bằng đồng hồ chung. Thử xung âm và chớp sáng ở đầu phiên, phút 15 và cuối phiên. Thử tắt riêng micro và nhạc.
 - Chạy lượt F trên Wi-Fi tốt với một host và một viewer trong 30 phút. Ghi kích thước thực ở cả hai đầu, kể cả lúc hạ lớp. Tách bài gây mất mạng khỏi lượt chuẩn.
 - **Đạt khi** xác minh được 720p30 thực tế, FPS nhận trung bình ít nhất 27, trung vị độ trễ dưới 1 giây, FPS trung bình năm phút cuối giảm tối đa 10% so với năm phút đầu. Không crash, không tăng bộ nhớ liên tục, không nhân đôi track hoặc trôi hình tiếng tăng dần. Lưu bảng đo theo mẫu bên dưới và nêu phần chưa đo được.
+
+**Kết quả bài bền 30 phút ngày 27/12/2026 (`live-lab-10h-s7`, APK `PUBLISH_MAX_BITRATE_BPS = 1_700_000`, `VP8`, Redmi Note 9 Pro `Camera sau` `1280×720 OES` không sạc -> Mac Chromium `meet.livekit.io`, `62` mẫu Mac / `31` mẫu Android, đã tắt lại Development Token Server):**
+
+| Chỉ số (Mac Chromium `inbound-rtp`, `1830 s`) | Giá trị | Ngưỡng đạt |
+|---|---|---|
+| Codec / độ phân giải | `video/VP8`, `720 × 1280` (ramp qua `180×320 -> 360×640 -> 540×960` đầu phiên) | `720p30` thực tế |
+| FPS nhận trung bình / min / max | **`29,81`** / `22` (lúc ramp) / `31` | `≥ 27 FPS` |
+| FPS 5 phút đầu vs 5 phút cuối | `29,18` -> **`29,91`** (**`-2,5%`**, tức tăng nhẹ) | giảm `≤ 10%` |
+| Bitrate tb / 5 phút đầu / 5 phút cuối | `1685,1` / `1659,3` / `1688,9 kbps` (`386,8 MB` video) | ổn định |
+| Jitter tb / RTT tb | `6,02 ms` / `60,74 ms` | ổn định |
+| Mất gói / bỏ khung / freeze | video `lost = 76`, **`dropped = 0`**, `freezes = 30`; audio `lost = 21`, `concealed = 20.532 / 88.222.560` (`0,023%`) | theo dõi |
+| Độ trễ đầu cuối (Chặng 2 cùng APK/VP8) | trung vị **`234 ms`**, max **`267 ms`** (`n = 11`) | `< 1000 ms` |
+
+| Mốc (phút) | Pin (không sạc) | Nhiệt (°C) | `Thermal Status` | RAM `TOTAL PSS` | Host `LiveLabStats` (`VP8`, `OMX.qcom.video.encoder.vp8`, `ql=none`) |
+|---|---:|---:|---|---:|---|
+| `0` | `87%` | `29,8` | `0` (`NORMAL`) | `256,3 MB` | `720×1280`, `30 FPS`, `1668,7 kbps`, `RTT 53,6 ms`, `lost=0` |
+| `5` | `84%` | `32,9` | `0` (`NORMAL`) | `266,5 MB` | `720×1280`, `29 FPS`, `1652,6 kbps`, `RTT 52,6 ms`, `lost=0` |
+| `10` | `82%` | `34,9` | `0` (`NORMAL`) | `268,3 MB` | `720×1280`, `30 FPS`, `1701,4 kbps`, `RTT 55,8 ms`, `lost=0` |
+| `15` | `80%` | `36,2` | `0` (`NORMAL`) | `268,1 MB` | `720×1280`, `31 FPS`, `1788,9 kbps`, `RTT 59,1 ms`, `lost=0` |
+| `20` | `78%` | `37,0` | `0` (`NORMAL`) | `276,9 MB` | `720×1280`, `31 FPS`, `1685,6 kbps`, `RTT 60,2 ms`, `lost=0` |
+| `25` | `76%` | `37,3` | `0` (`NORMAL`) | `277,3 MB` | `720×1280`, `29 FPS`, `1616,7 kbps`, `RTT 59,3 ms`, `lost=0` |
+| `30` | `74%` | `37,6` | `0` (`NORMAL`) | `278,1 MB` | `720×1280`, `30 FPS`, `1696,3 kbps`, `RTT 58,3 ms`, `lost=0` |
+
+- **Đánh giá 10H (VP8):** **đạt** mọi chỉ tiêu định lượng (`29,81 FPS`, không tụt 5 phút cuối, `0` dropped frame, không crash, pin `-13%`/30 phút, nhiệt `+7,8 °C` đỉnh `37,6 °C`, `Thermal Status: 0`, PSS đi ngang `276,9 -> 278,1 MB` ở 10 phút cuối). **Chưa đo:** lượt **30 phút cho `H.264`** để chốt xem có đổi mặc định từ `VP8` sang `H.264` không, và phép đo định lượng ms giữa xung bíp + chớp sáng (không ghi media).
 
 ### Chặng 10I. Beauty, AR và hiệu ứng theo nhạc (P2)
 
