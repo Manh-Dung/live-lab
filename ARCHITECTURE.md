@@ -77,7 +77,7 @@ Quy tắc phụ thuộc là lớp bên ngoài biết hợp đồng bên trong. L
 | Adapter | Chuyển sự kiện LiveKit, quyền hệ điều hành, kết quả AI và số liệu thiết bị sang nghĩa của ứng dụng | Hợp đồng bên trong và SDK cụ thể |
 | Điểm khởi tạo | Ghép các triển khai, cấp phạm vi sống theo ứng dụng hoặc phiên, hủy tài nguyên | Các lớp cần khởi tạo |
 
-Ban đầu dùng một ứng dụng Android, chia package theo tính năng và tách phần xử lý media. Chỉ tạo module Gradle mới khi cần khóa hướng phụ thuộc, biên dịch độc lập hoặc tái sử dụng. Rust là một thư viện riêng từ chặng 4. Chưa cần framework DI, lớp cơ sở chung, repository cho từng SDK hoặc một use case cho mỗi thanh trượt. [Hướng dẫn lớp miền của Android](https://developer.android.com/topic/architecture/domain-layer) giúp nhận diện logic đáng tách.
+Ứng dụng Android nằm trong `android/` và dùng module Gradle `:app`. Mã Android chia package theo tính năng và tách phần xử lý media. Chỉ tạo module Gradle mới khi cần khóa hướng phụ thuộc, biên dịch độc lập hoặc tái sử dụng. Rust là một thư viện riêng từ chặng 4. Chưa cần framework DI, lớp cơ sở chung, repository cho từng SDK hoặc một use case cho mỗi thanh trượt. [Hướng dẫn lớp miền của Android](https://developer.android.com/topic/architecture/domain-layer) giúp nhận diện logic đáng tách.
 
 ### Hợp đồng đa nền tảng
 

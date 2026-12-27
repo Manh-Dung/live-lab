@@ -28,3 +28,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "LiveLab"
 include(":app")
+project(":app").projectDir = file("android")

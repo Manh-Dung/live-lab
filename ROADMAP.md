@@ -140,7 +140,7 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Kiến trúc Rust tách 2 crate trong `rust/`:
   - `rust/motion-core` (`rlib` + `staticlib`, 0 dependency, dùng lại được cho iOS sau này): `WristFilterConfig`, `FilteredPoint`, `WristSmoother`, `smooth_batch_slices`.
   - `rust/motion-jni` (`cdylib`, `jni 0.21`): cầu nối JNI gọi theo lô với sao chép vùng mảng và `catch_unwind` không để panic vượt biên FFI.
-- Thư viện native: `app/src/main/jniLibs/arm64-v8a/liblivelab_motion.so` (`398 KB`), cả 4 `LOAD` segment căn chỉnh `0x4000` (16 KB) xác nhận bằng `llvm-readelf -l`.
+- Thư viện native: `android/src/main/jniLibs/arm64-v8a/liblivelab_motion.so` (`398 KB`), cả 4 `LOAD` segment căn chỉnh `0x4000` (16 KB) xác nhận bằng `llvm-readelf -l`.
 - Kiểm thử: `cargo test -p motion-core` đạt `6/6` (`0.00s`); `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon` đạt (`0` cảnh báo/lỗi).
 - Đo `MotionBenchmark` trên thiết bị thật (`50` lượt warmup + `500` lượt đo, ký debug keystore để chạy local):
   - `n=64`: `maxErr=0.0`, `mismatchFlags=0`, Kotlin `p50=38.91 µs` / `p95=55.47 µs`, Rust+JNI `p50=3.23 µs` / `p95=8.02 µs`.
@@ -159,7 +159,7 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 **Đạt khi** người xem thấy kính bám đúng mặt, không lật sai phía, hiệu ứng biến mất khi người dùng ra khỏi khung. Ghi chi phí riêng của AI và shader.
 
 **Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse` + LiveKit Meet trên Mac)**
-- Thư viện & model: khóa `com.google.mediapipe:tasks-vision:0.10.33` (`libmediapipe_tasks_jni.so` `10 MB` `arm64-v8a`, 3/3 `LOAD` segment căn chỉnh `0x4000` = 16 KB) và `app/src/main/assets/face_landmarker.task` (`3,758,596` bytes, giấy phép **Apache License 2.0**, không dùng nhận diện danh tính).
+- Thư viện & model: khóa `com.google.mediapipe:tasks-vision:0.10.33` (`libmediapipe_tasks_jni.so` `10 MB` `arm64-v8a`, 3/3 `LOAD` segment căn chỉnh `0x4000` = 16 KB) và `android/src/main/assets/face_landmarker.task` (`3,758,596` bytes, giấy phép **Apache License 2.0**, không dùng nhận diện danh tính).
 - Kiến trúc nhánh AI bất đồng bộ: `MediaPipeFaceAnalyzer` chạy trên luồng riêng `livelab-face-ai`, chỉ đọc ảnh màu gốc thu nhỏ tối đa `256 px` từ FBO phụ khi worker rảnh (`minIntervalMs = 100 ms`), không giữ `TextureBuffer` camera, bỏ kết quả lệch `sessionId`/`sourceGeneration`. Đã sửa lỗi lệch gốc đồng hồ ở `ageMs` bằng `submittedRealtimeNs = SystemClock.elapsedRealtimeNanos()`.
 - Số liệu thực đo trên Redmi Note 9 Pro (`1280 × 720 rot=270 type=OES`):
   - Xem trước cục bộ: `face=true`, `478` điểm mốc, `inf=59 ms`, `age=60 ms`, `dropped=5` (không crash); `face=false` trả về `0` điểm.
@@ -178,7 +178,7 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 **Đạt khi** quay được bài thử 60 giây có chuyển động nhanh, xem lại từ phía Mac và xác định được ngưỡng giảm tần suất nhận diện trước khi video bị giật.
 
 **Kết quả ghi nhận 26/12/2026 (Redmi Note 9 Pro `joyeuse`, Android 12 API 31)**
-- Model & giấy phép: giữ nguyên `com.google.mediapipe:tasks-vision:0.10.33`, tải `app/src/main/assets/pose_landmarker_lite.task` (`5.5M`, SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`, giấy phép **Apache License 2.0**).
+- Model & giấy phép: giữ nguyên `com.google.mediapipe:tasks-vision:0.10.33`, tải `android/src/main/assets/pose_landmarker_lite.task` (`5.5M`, SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`, giấy phép **Apache License 2.0**).
 - Kiến trúc: `MediaPipePoseAnalyzer` (worker `livelab-pose-ai`, chỉ bật khi chọn chip `Vệt tay`, tắt `faceAnalyzer`) trích cổ tay trái (`15`) và phải (`16`), nối qua `WristTrailHistory` (`24` mẫu / `900 ms`) -> **`RustMotionFilter`** (`liblivelab_motion.so`, 4/4 `LOAD` segment căn chỉnh `0x4000`, `cargo test` `6/6`).
 - Tinh chỉnh từ số liệu thật:
   - Nâng `DEFAULT_MIN_INTERVAL_MS` từ `80 ms` lên `110 ms`: `dropped` giảm từ `+11/4s` (`42 -> 49 -> 53`) xuống `+0/6s` (đứng yên `11` và `15`).
@@ -681,7 +681,7 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
     - **3D LUT `.cube`:** thêm `CubeLut.parseCube(text)` thuần Kotlin (đóng gói atlas 2D RGBA tối đa 8 ô mỗi hàng, mỗi ô ứng với một lát màu xanh dương, tương thích GLES 2.0, kèm kiểm thử `EffectExtrasTest`).
     - **FFT theo nhịp nhạc (an toàn real-time):** `MixerCapturePostProcessor` ghi vòng `FloatArray(256)` **không lock/alloc/FFT trong callback** (`copyRecentSamples`), còn `AudioSpectrum.analyzeBands` (radix-2 Cooley-Tukey thuần) chạy ngoài callback âm thanh.
     - **Biến dạng lưới (radial warp):** thêm `warpStrength` (`-0.5..0.5`, mặc định `0f`) vào `EffectConfig`, uniform `uWarpStrength` trong 1-pass shader `OES`/`RGB` (bỏ qua sớm khi `abs(uWarpStrength) <= 0.001`) và thanh trượt **`Biến dạng lưới (GPU)`** trên `LiveLabScreen`.
-    - **Phân vùng người & thay nền:** tải `app/src/main/assets/selfie_segmenter.tflite` (`244 KB`, **Apache License 2.0**, SHA-256 `191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b`), thêm `MediaPipeSegmenterAnalyzer` (dùng sẵn `ImageSegmenter` trong `tasks-vision:0.10.33`, dùng chung slot AI bất đồng bộ với Face/Pose), thêm `FaceOverlayMode.BACKGROUND_REPLACE`, chip **`Tách nền`**, và `uBgReplace` + `uMaskTex` trong 1-pass shader `OES`/`RGB`. Đã đạt `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest` và `GpuOutputTest` trên Redmi Note 9 Pro (**`OK (4 tests)`**, **`9,548 s`**).
+    - **Phân vùng người & thay nền:** tải `android/src/main/assets/selfie_segmenter.tflite` (`244 KB`, **Apache License 2.0**, SHA-256 `191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b`), thêm `MediaPipeSegmenterAnalyzer` (dùng sẵn `ImageSegmenter` trong `tasks-vision:0.10.33`, dùng chung slot AI bất đồng bộ với Face/Pose), thêm `FaceOverlayMode.BACKGROUND_REPLACE`, chip **`Tách nền`**, và `uBgReplace` + `uMaskTex` trong 1-pass shader `OES`/`RGB`. Đã đạt `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest` và `GpuOutputTest` trên Redmi Note 9 Pro (**`OK (4 tests)`**, **`9,548 s`**).
     - **A/B test độ trễ `Tách nền` ngày 27/12/2026 (Redmi Note 9 Pro `joyeuse`, `1280×720 rot=270`):**
       - Baseline trước khi sửa `applyThermalPlan` (`poseAiIntervalMs=110 ms` khóa nhầm `segmenterAnalyzer`): `inf=36–68 ms` (trung vị `46 ms`), nhịp bị ép ở `110 ms` (~9 FPS).
       - **A (`ThermalDegradationPlan.segmenterAiIntervalMs` = `50L`/`150L`/`500L` + `Delegate.CPU`):** `avg=36–44 ms`, `inf=40–58 ms`, **`fps=10.4–11.6`** (`minIv=50ms`). Giữ cấu hình này làm mặc định.
