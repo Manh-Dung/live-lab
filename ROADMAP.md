@@ -447,7 +447,11 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 | `480` | `30` | `422,0` | `3,0 / 62,0` | `2` | `73% / 28,5` | `204,651` |
 | `540` | `30` | `429,6` | `1,0 / 58,0` | `2` | `73% / 28,5` | `205,164` |
 
-- Kết luận 10E: ổn định suốt 10 phút (`29–30 FPS`, `0` frame dropped, mất gói đứng yên ở `2`, nhiệt tăng `+1,0 °C`, pin `-2%`, PSS không rò rỉ), đã xác minh từ chối publish với `canPublish=false`. Chưa ghi nhận chất lượng nghe chủ quan trực tiếp bằng tai người ở phiên này (nguồn host là sine `200 Hz` liên tục).
+- Kết luận 10E: ổn định suốt 10 phút (`29–30 FPS`, `0` frame dropped, mất gói đứng yên ở `2`, nhiệt tăng `+1,0 °C`, pin `-2%`, PSS không rò rỉ), đã xác minh từ chối publish với `canPublish=false`.
+- **Xác minh tín hiệu `Nhạc thử` ngày 27/12/2026 (`live-lab-10e-audio`, Redmi `Micro: 0%`, `Nhạc thử: 47%`, Mac Chromium `meet.livekit.io`, đã tắt lại Development Token Server):**
+  - Đo Web Audio API trực tiếp trên `<audio>` phía Mac: **`rms = 0,15322`**, **`peak = 0,44766`**, `sampleRate = 48000`, đỉnh tần số **`220 / 277 / 330 Hz` = `-58,3 / -43,9 / -53,8 dB`** (đúng hợp âm A-major của `AudioMixMath.buildToneLoop`), `audioMuted = false`, `audioPaused = false`, `audioVolume = 1`.
+  - **Lưu ý môi trường:** không nghe thấy trên loa/tai nghe Mac do Playwright Chromium mặc định chạy tự động (tắt xuất âm thanh thật). Nghe chủ quan bằng tai thật cần mở `meet.livekit.io` bằng trình duyệt thường.
+  - **Lưu ý UX phát hiện thực tế:** nút **`Tắt micro`** đặt `audioTrack.enabled = false`, sẽ tắt luôn cả **`Nhạc thử`** vì `MixerCapturePostProcessor` chạy trong `capturePostProcessor` của track micro. Muốn chỉ phát `Nhạc thử` (tắt mic), cần giữ nút micro ở trạng thái bật và kéo thanh **`Micro: 0%`**.
 
 **Kiểm chứng từ chối phát ở phía dịch vụ ngày 27/12/2026 (Redmi Note 9 Pro `joyeuse` debug + LiveKit Cloud `live-lab`, phòng `live-lab-10e`):**
 - Tạo API key tạm trong `Settings -> API Keys` bằng Playwright, ký JWT `HS256` trong bộ nhớ trình duyệt (`crypto.subtle`) với quyền tách biệt `roomJoin=true, canPublish=false, canSubscribe=true, canPublishData=true` (`identity=redmi-viewer-only-10e`, TTL `15m`). Không lưu API key/secret/token vào Git hay APK.
@@ -581,7 +585,16 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 
   - Xác nhận bằng ảnh chụp thật trên Redmi và `inbound-rtp` phía Mac: `contrast=166%` đổi rõ độ tương phản, `skinSmoothing=85%` làm mịn da và giữ nét mắt/lông mày, không tụt FPS, `0` mất gói, `0` khung bỏ, `thermal=NORMAL`, không phát lại track. (Giới hạn ~`13–17 FPS` đến từ phơi sáng camera trước trong nhà; vẫn ghi nhận `box-adb` dọn camera về `[]` sau `force-stop`.)
   - Ghi chú thử nghiệm camera sau lúc ống kính bị che/tối (`rgb=1/1/1`): khi tăng `contrast=166%` hình bị kẹp về `0,0` (`28,3 kbps`), là hành vi đúng của phép tương phản.
-- Chưa làm trong 10I: biến dạng lưới, LUT màu đầy đủ, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel trên bài nhảy 60 giây.
+  - **Bài chuyển động nhanh ~60 s ngày 27/12/2026 (`live-lab-10i-60s`, APK có `PUBLISH_MAX_BITRATE_BPS = 1_700_000`, `VP8`, camera trước đủ sáng, vung tay/di chuyển nhanh liên tục, đã tắt lại Development Token Server):**
+
+| Pha hiệu ứng (cùng phiên, `720×1280`, `VP8`) | Host `LiveLabStats` (`res` / `fps` / `kbps` / `ql`) | Mac Chromium (`res` / `fps` / `kbps`) | Jitter / Mất / Bỏ / Freeze |
+|---|---|---|---|
+| `Kính ảo`, `Làm mịn da = 0%` | `720×1280` / `29–30` / `1676,1–1709,5` / `none` | `720×1280` / `30` / `1672,8` | `6 ms / 0 / 0 / 4` (từ lúc ramp) |
+| `Kính ảo` + `Làm mịn da = 78%` | `720×1280` / `30–31` / `1617,7–1731,4` / `none` | `720×1280` / `30` / `1652,5` | `7 ms / 0 / 0 / 4` (0 freeze mới) |
+| `Vệt tay` + `Làm mịn da = 78%` | `720×1280` / `30` / `1652,6–1778,0` / `none` | `720×1280` / `30` / `1700,2` | `9 ms / 0 / 0 / 4` (0 freeze mới) |
+
+  - Cả 3 pha giữ nguyên **`720 × 1280 @ 30 FPS`**, `ql=none`, `tKbps=1700`, `thermal=NORMAL`, `0` mất gói, `0` bỏ khung và `0` freeze phát sinh khi bật/chuyển `Kính ảo` -> `Làm mịn da (78%)` -> `Vệt tay`. Đã xác nhận `Kính ảo` và `Làm mịn da (GPU): 78%` hiển thị thật qua ảnh chụp màn hình Redmi.
+- Chưa làm trong 10I: biến dạng lưới, LUT màu đầy đủ, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel.
 
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 
