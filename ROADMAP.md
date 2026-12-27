@@ -631,8 +631,8 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 | 1 | `0,451 / 0,930` | `5,511 / 6,690` | `5,277 / 6,697` | `5,355 / 6,634` | `5,228 / 6,840` | `5,452 / 6,469` | `5,290 / 6,651` |
 | 2 | `0,483 / 0,940` | `6,057 / 7,630` | `6,297 / 8,418` | `5,307 / 7,264` | `5,110 / 6,513` | `4,760 / 7,026` | `5,027 / 6,339` |
 
-  - Chi phí GPU của 3 preset màu (`4,760–5,478 ms` p50) tương đương các shader 1-pass khác (`C1_gray`/`C2_contrast`/`C3_skin`). Đã nối chip chọn `Gốc` / `Ấm` / `Lạnh` / `Vintage` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity`, `LiveLabScreen` (`testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt); chưa test trực quan trên live camera thật.
-- Chưa làm trong 10I: test live trực quan `ColorPreset`, biến dạng lưới, 3D LUT texture từ tệp `.cube`, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel.
+  - Chi phí GPU của 3 preset màu (`4,760–5,478 ms` p50) tương đương các shader 1-pass khác (`C1_gray`/`C2_contrast`/`C3_skin`). Đã nối chip chọn `Gốc` / `Ấm` / `Lạnh` / `Vintage` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity`, `LiveLabScreen` (`testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt) và xác nhận trực quan đạt (`ok`) trên camera xem trước Redmi Note 9 Pro ngày 27/12/2026 (bản `6d2d768`).
+- Chưa làm trong 10I: biến dạng lưới, 3D LUT texture từ tệp `.cube`, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel.
 
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 
