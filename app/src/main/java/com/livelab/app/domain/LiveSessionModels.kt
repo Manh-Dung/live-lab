@@ -46,6 +46,7 @@ enum class FaceOverlayMode {
     LANDMARKS,
     GLASSES,
     WRIST_TRAILS,
+    BACKGROUND_REPLACE,
 }
 
 enum class ColorPreset {

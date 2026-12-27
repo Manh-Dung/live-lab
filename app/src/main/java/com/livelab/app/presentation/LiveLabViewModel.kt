@@ -145,6 +145,10 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         coordinator.setColorPreset(preset)
     }
 
+    fun setWarpStrength(strength: Float) {
+        coordinator.setWarpStrength(strength)
+    }
+
     fun setFaceOverlayMode(mode: FaceOverlayMode) {
         coordinator.setFaceOverlayMode(mode)
     }

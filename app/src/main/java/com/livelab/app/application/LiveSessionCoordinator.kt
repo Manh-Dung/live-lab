@@ -296,6 +296,15 @@ class LiveSessionCoordinator(
         effectControl.applyEffect(config)
     }
 
+    fun setWarpStrength(strength: Float) {
+        val current = _state.value
+        val config = current.effectConfig.copy(
+            warpStrength = strength.coerceIn(EffectConfig.MIN_WARP, EffectConfig.MAX_WARP),
+        )
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
     fun setFaceOverlayMode(mode: FaceOverlayMode) {
         val current = _state.value
         val config = current.effectConfig.copy(faceOverlayMode = mode)

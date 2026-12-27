@@ -80,12 +80,14 @@ class LiveKitLiveSession(
 
     private val faceAnalyzer = MediaPipeFaceAnalyzer(context = context.applicationContext)
     private val poseAnalyzer = MediaPipePoseAnalyzer(context = context.applicationContext)
+    private val segmenterAnalyzer = MediaPipeSegmenterAnalyzer(context = context.applicationContext)
     private val audioMixer = MixerCapturePostProcessor()
 
     private val videoProcessor = GpuGrayscaleVideoProcessor(
         onFrameInfo = { info -> _frameInfo.value = info },
         faceAnalyzer = faceAnalyzer,
         poseAnalyzer = poseAnalyzer,
+        segmenterAnalyzer = segmenterAnalyzer,
     )
 
     @Volatile
@@ -139,6 +141,7 @@ class LiveKitLiveSession(
         val currentRoom = ensureRoom(sessionId)
         faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
         poseAnalyzer.updateSessionContext(sessionId, sourceGeneration)
+        segmenterAnalyzer.updateSessionContext(sessionId, sourceGeneration)
         if (videoTrack != null) {
             return@runCatching
         }
@@ -232,6 +235,7 @@ class LiveKitLiveSession(
         track.switchCamera(position = targetFacing.toCameraPosition())
         faceAnalyzer.updateSessionContext(sessionId, sourceGeneration)
         poseAnalyzer.updateSessionContext(sessionId, sourceGeneration)
+        segmenterAnalyzer.updateSessionContext(sessionId, sourceGeneration)
     }
 
     override suspend fun setMicMuted(
@@ -353,6 +357,7 @@ class LiveKitLiveSession(
         releaseSession()
         runQuietly { faceAnalyzer.release() }
         runQuietly { poseAnalyzer.release() }
+        runQuietly { segmenterAnalyzer.release() }
     }
 
     private fun releaseSession() {
@@ -367,6 +372,7 @@ class LiveKitLiveSession(
         _stats.value = null
         faceAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         poseAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
+        segmenterAnalyzer.updateSessionContext(sessionId = 0L, sourceGeneration = 0L)
         roomEventsJob?.cancel()
         roomEventsJob = null
 

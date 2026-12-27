@@ -35,6 +35,7 @@ class GpuGrayscaleVideoProcessor(
     private val onFrameInfo: (FrameDebugInfo) -> Unit,
     private val faceAnalyzer: MediaPipeFaceAnalyzer? = null,
     private val poseAnalyzer: MediaPipePoseAnalyzer? = null,
+    private val segmenterAnalyzer: MediaPipeSegmenterAnalyzer? = null,
 ) : VideoProcessor, EffectControl {
 
     @Volatile
@@ -91,6 +92,9 @@ class GpuGrayscaleVideoProcessor(
     private var oesTexelSizeLoc: Int = -1
     private var oesColorPresetLoc: Int = -1
     private var oesWarpLoc: Int = -1
+    private var oesBgReplaceLoc: Int = -1
+    private var oesMaskTexLoc: Int = -1
+    private var oesMaskMatrixLoc: Int = -1
     private var rgbTexMatrixLoc: Int = -1
     private var rgbIntensityLoc: Int = -1
     private var rgbContrastLoc: Int = -1
@@ -98,6 +102,15 @@ class GpuGrayscaleVideoProcessor(
     private var rgbTexelSizeLoc: Int = -1
     private var rgbColorPresetLoc: Int = -1
     private var rgbWarpLoc: Int = -1
+    private var rgbBgReplaceLoc: Int = -1
+    private var rgbMaskTexLoc: Int = -1
+    private var rgbMaskMatrixLoc: Int = -1
+    private val maskMatrix = Matrix()
+    private val identityMaskMatrix: FloatArray = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(Matrix())
+    private var maskTextureId: Int = 0
+    private var maskTexWidth: Int = 0
+    private var maskTexHeight: Int = 0
+    private var lastUploadedMaskNs: Long = 0L
     private var pointColorLoc: Int = -1
     private var pointSizeLoc: Int = -1
 
@@ -153,6 +166,7 @@ class GpuGrayscaleVideoProcessor(
         allowDecorativeAi = plan.allowDecorativeAi
         faceAnalyzer?.setMinIntervalMs(plan.faceAiIntervalMs)
         poseAnalyzer?.setMinIntervalMs(plan.poseAiIntervalMs)
+        segmenterAnalyzer?.setMinIntervalMs(plan.poseAiIntervalMs)
         syncAnalyzerStates()
     }
 
@@ -163,8 +177,10 @@ class GpuGrayscaleVideoProcessor(
                 faceOverlayMode == FaceOverlayMode.GLASSES
             )
         val usePose = allow && faceOverlayMode == FaceOverlayMode.WRIST_TRAILS
+        val useSeg = allow && faceOverlayMode == FaceOverlayMode.BACKGROUND_REPLACE
         faceAnalyzer?.setEnabled(useFace)
         poseAnalyzer?.setEnabled(usePose)
+        segmenterAnalyzer?.setEnabled(useSeg)
     }
 
     @Synchronized
@@ -222,14 +238,17 @@ class GpuGrayscaleVideoProcessor(
         val activePreset = colorPreset
         val activeWarp = warpStrength
         val mode = if (allowDecorativeAi) faceOverlayMode else FaceOverlayMode.OFF
-        val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
+        val activeFace = currentOverlaySnapshot(mode)
+        val (faceSnap, faceAlpha) = activeFace
         val activePose = currentPoseSnapshot(mode)
+        val activeMask = currentMaskSnapshot(mode)
         val needsColorGrade = intensity > PASSTHROUGH_EPSILON ||
             kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON ||
             activeSmooth > PASSTHROUGH_EPSILON ||
             activePreset != ColorPreset.NONE ||
-            kotlin.math.abs(activeWarp) > PASSTHROUGH_EPSILON
-        val needsRender = needsColorGrade || activeFace != null || activePose != null
+            kotlin.math.abs(activeWarp) > PASSTHROUGH_EPSILON ||
+            activeMask != null
+        val needsRender = needsColorGrade || faceSnap != null || activePose != null
         if (!needsRender || buffer !is VideoFrame.TextureBuffer ||
             context == EGL14.EGL_NO_CONTEXT || looper == null || outputFailed
         ) {
@@ -248,7 +267,7 @@ class GpuGrayscaleVideoProcessor(
             pool.render(frame) {
                 renderGrayscale(
                     buffer, frame.rotation, intensity, activeContrast, activeSmooth, activePreset,
-                    activeWarp, activeFace, activePose, mode, faceAlpha,
+                    activeWarp, faceSnap, activePose, activeMask, mode, faceAlpha,
                 )
             }
         } catch (error: RuntimeException) {
@@ -277,6 +296,46 @@ class GpuGrayscaleVideoProcessor(
     fun release() {
         capturing = false
         releaseGlResources()
+    }
+
+    private fun currentMaskSnapshot(mode: FaceOverlayMode): SegmentationMaskSnapshot? {
+        if (mode != FaceOverlayMode.BACKGROUND_REPLACE) return null
+        val analyzer = segmenterAnalyzer ?: return null
+        val snap = analyzer.latestSnapshot ?: return null
+        if (!snap.isCurrentFor(analyzer.currentSessionId(), analyzer.currentSourceGeneration())) {
+            return null
+        }
+        return snap
+    }
+
+    private fun ensureMaskTexture(snap: SegmentationMaskSnapshot): Int {
+        if (maskTextureId == 0) {
+            maskTextureId = GlUtil.generateTexture(GLES20.GL_TEXTURE_2D)
+            maskTexWidth = 0
+            maskTexHeight = 0
+            lastUploadedMaskNs = 0L
+        }
+        if (snap.submittedRealtimeNs != lastUploadedMaskNs) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTextureId)
+            GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+            val byteBuf = ByteBuffer.wrap(snap.maskBytes)
+            if (snap.width != maskTexWidth || snap.height != maskTexHeight) {
+                GLES20.glTexImage2D(
+                    GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE,
+                    snap.width, snap.height, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, byteBuf,
+                )
+                maskTexWidth = snap.width
+                maskTexHeight = snap.height
+            } else {
+                GLES20.glTexSubImage2D(
+                    GLES20.GL_TEXTURE_2D, 0, 0, 0,
+                    snap.width, snap.height, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, byteBuf,
+                )
+            }
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            lastUploadedMaskNs = snap.submittedRealtimeNs
+        }
+        return maskTextureId
     }
 
     private fun currentPoseSnapshot(mode: FaceOverlayMode): PoseTrailSnapshot? {
@@ -338,6 +397,7 @@ class GpuGrayscaleVideoProcessor(
         activeWarp: Float,
         snapshot: FaceLandmarkSnapshot?,
         poseSnapshot: PoseTrailSnapshot?,
+        maskSnapshot: SegmentationMaskSnapshot?,
         overlayMode: FaceOverlayMode,
         overlayAlpha: Float,
     ) {
@@ -352,7 +412,17 @@ class GpuGrayscaleVideoProcessor(
         val texelSizeLoc = if (isOes) oesTexelSizeLoc else rgbTexelSizeLoc
         val colorPresetLoc = if (isOes) oesColorPresetLoc else rgbColorPresetLoc
         val warpLoc = if (isOes) oesWarpLoc else rgbWarpLoc
+        val bgReplaceLoc = if (isOes) oesBgReplaceLoc else rgbBgReplaceLoc
+        val maskTexLoc = if (isOes) oesMaskTexLoc else rgbMaskTexLoc
+        val maskMatrixLoc = if (isOes) oesMaskMatrixLoc else rgbMaskMatrixLoc
         val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(buffer.transformMatrix)
+
+        maskMatrix.reset()
+        maskMatrix.preTranslate(0.5f, 0.5f)
+        maskMatrix.preScale(1f, -1f)
+        maskMatrix.preRotate(-rotation.toFloat())
+        maskMatrix.preTranslate(-0.5f, -0.5f)
+        val maskMatArr = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(maskMatrix)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, width, height)
@@ -361,12 +431,20 @@ class GpuGrayscaleVideoProcessor(
 
         shader.useProgram()
         GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
+        GLES20.glUniformMatrix4fv(maskMatrixLoc, 1, false, maskMatArr, 0)
         GLES20.glUniform1f(intensityLoc, intensity)
         GLES20.glUniform1f(contrastLoc, activeContrast)
         GLES20.glUniform1f(skinSmoothLoc, activeSmooth)
         GLES20.glUniform1f(colorPresetLoc, activePreset.ordinal.toFloat())
         GLES20.glUniform1f(warpLoc, activeWarp)
         GLES20.glUniform2f(texelSizeLoc, 1f / width.toFloat(), 1f / height.toFloat())
+        val useBg = overlayMode == FaceOverlayMode.BACKGROUND_REPLACE && maskSnapshot != null
+        GLES20.glUniform1f(bgReplaceLoc, if (useBg) 1f else 0f)
+        if (useBg) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ensureMaskTexture(maskSnapshot))
+            GLES20.glUniform1i(maskTexLoc, 1)
+        }
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
@@ -377,6 +455,11 @@ class GpuGrayscaleVideoProcessor(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
         GLES20.glBindTexture(target, 0)
+        if (useBg) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        }
 
         if (overlayMode == FaceOverlayMode.WRIST_TRAILS && poseSnapshot != null) {
             drawWristTrails(poseSnapshot, width, height, rotation)
@@ -384,7 +467,7 @@ class GpuGrayscaleVideoProcessor(
             when (overlayMode) {
                 FaceOverlayMode.LANDMARKS -> drawLandmarks(snapshot, width, height, rotation, overlayAlpha)
                 FaceOverlayMode.GLASSES -> drawGlasses(snapshot, width, height, rotation, overlayAlpha)
-                FaceOverlayMode.OFF, FaceOverlayMode.WRIST_TRAILS -> Unit
+                FaceOverlayMode.OFF, FaceOverlayMode.WRIST_TRAILS, FaceOverlayMode.BACKGROUND_REPLACE -> Unit
             }
         }
     }
@@ -672,9 +755,11 @@ class GpuGrayscaleVideoProcessor(
         timestampNs: Long,
     ) {
         val wantPose = faceOverlayMode == FaceOverlayMode.WRIST_TRAILS
-        val acquiredFace = if (!wantPose) faceAnalyzer?.tryAcquireSlot() == true else false
+        val wantSeg = faceOverlayMode == FaceOverlayMode.BACKGROUND_REPLACE
+        val acquiredFace = if (!wantPose && !wantSeg) faceAnalyzer?.tryAcquireSlot() == true else false
         val acquiredPose = if (wantPose) poseAnalyzer?.tryAcquireSlot() == true else false
-        if (!acquiredFace && !acquiredPose) {
+        val acquiredSeg = if (wantSeg) segmenterAnalyzer?.tryAcquireSlot() == true else false
+        if (!acquiredFace && !acquiredPose && !acquiredSeg) {
             return
         }
 
@@ -698,6 +783,12 @@ class GpuGrayscaleVideoProcessor(
             val shader = ensureShader(isOes)
             val texMatrixLoc = if (isOes) oesTexMatrixLoc else rgbTexMatrixLoc
             val intensityLoc = if (isOes) oesIntensityLoc else rgbIntensityLoc
+            val contrastLoc = if (isOes) oesContrastLoc else rgbContrastLoc
+            val skinSmoothLoc = if (isOes) oesSkinSmoothLoc else rgbSkinSmoothLoc
+            val colorPresetLoc = if (isOes) oesColorPresetLoc else rgbColorPresetLoc
+            val warpLoc = if (isOes) oesWarpLoc else rgbWarpLoc
+            val bgReplaceLoc = if (isOes) oesBgReplaceLoc else rgbBgReplaceLoc
+            val maskMatrixLoc = if (isOes) oesMaskMatrixLoc else rgbMaskMatrixLoc
 
             val analysisMatrix = Matrix().apply {
                 preTranslate(0.5f, 0.5f)
@@ -716,8 +807,14 @@ class GpuGrayscaleVideoProcessor(
 
             shader.useProgram()
             GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
-            // Always feed original color image into Face Landmarker regardless of grayscale slider.
+            GLES20.glUniformMatrix4fv(maskMatrixLoc, 1, false, identityMaskMatrix, 0)
+            // Always feed raw unmodified camera image into Face/Pose/Segmenter analyzers.
             GLES20.glUniform1f(intensityLoc, 0f)
+            GLES20.glUniform1f(contrastLoc, EffectConfig.DEFAULT_CONTRAST)
+            GLES20.glUniform1f(skinSmoothLoc, 0f)
+            GLES20.glUniform1f(colorPresetLoc, 0f)
+            GLES20.glUniform1f(warpLoc, 0f)
+            GLES20.glUniform1f(bgReplaceLoc, 0f)
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
@@ -752,8 +849,10 @@ class GpuGrayscaleVideoProcessor(
 
             if (acquiredFace) {
                 faceAnalyzer?.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
-            } else {
+            } else if (acquiredPose) {
                 poseAnalyzer?.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
+            } else {
+                segmenterAnalyzer?.submitBitmap(bitmap = bitmap, frameTimestampNs = timestampNs)
             }
             submitted = true
         } catch (t: Throwable) {
@@ -762,6 +861,7 @@ class GpuGrayscaleVideoProcessor(
             if (!submitted) {
                 if (acquiredFace) faceAnalyzer?.releaseUnusedSlot()
                 if (acquiredPose) poseAnalyzer?.releaseUnusedSlot()
+                if (acquiredSeg) segmenterAnalyzer?.releaseUnusedSlot()
             }
         }
     }
@@ -779,6 +879,10 @@ class GpuGrayscaleVideoProcessor(
             oesTexelSizeLoc = created.getUniformLocation("uTexelSize")
             oesColorPresetLoc = created.getUniformLocation("uColorPreset")
             oesWarpLoc = created.getUniformLocation("uWarpStrength")
+            oesBgReplaceLoc = created.getUniformLocation("uBgReplace")
+            oesMaskTexLoc = created.getUniformLocation("uMaskTex")
+            oesMaskMatrixLoc = created.getUniformLocation("uMaskMatrix")
+            GLES20.glUniform1i(oesMaskTexLoc, 1)
             oesShader = created
             return created
         }
@@ -793,6 +897,10 @@ class GpuGrayscaleVideoProcessor(
         rgbTexelSizeLoc = created.getUniformLocation("uTexelSize")
         rgbColorPresetLoc = created.getUniformLocation("uColorPreset")
         rgbWarpLoc = created.getUniformLocation("uWarpStrength")
+        rgbBgReplaceLoc = created.getUniformLocation("uBgReplace")
+        rgbMaskTexLoc = created.getUniformLocation("uMaskTex")
+        rgbMaskMatrixLoc = created.getUniformLocation("uMaskMatrix")
+        GLES20.glUniform1i(rgbMaskTexLoc, 1)
         rgbShader = created
         return created
     }
@@ -841,11 +949,16 @@ class GpuGrayscaleVideoProcessor(
         val owner = glContext
         val shaders = listOfNotNull(oesShader, rgbShader, pointShader)
         val analysis = analysisFrameBuffer
+        val maskTex = maskTextureId
         oesShader = null
         rgbShader = null
         pointShader = null
         analysisFrameBuffer = null
         analysisReadBuffer = null
+        maskTextureId = 0
+        maskTexWidth = 0
+        maskTexHeight = 0
+        lastUploadedMaskNs = 0L
         glHandler = null
         glContext = EGL14.EGL_NO_CONTEXT
         // Never delete objects from a newer context if the camera restarts first.
@@ -853,6 +966,7 @@ class GpuGrayscaleVideoProcessor(
             if (EGL14.eglGetCurrentContext() == owner) {
                 shaders.forEach { it.release() }
                 analysis?.release()
+                if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
             }
         }
         if (Looper.myLooper() == handler.looper) cleanup.run() else handler.post(cleanup)
@@ -899,12 +1013,15 @@ class GpuGrayscaleVideoProcessor(
 
         private const val VERTEX_SHADER = """
             varying vec2 vTexCoord;
+            varying vec2 vMaskCoord;
             attribute vec4 aPosition;
             attribute vec4 aTexCoord;
             uniform mat4 uTexMatrix;
+            uniform mat4 uMaskMatrix;
             void main() {
                 gl_Position = aPosition;
                 vTexCoord = (uTexMatrix * aTexCoord).xy;
+                vMaskCoord = (uMaskMatrix * aTexCoord).xy;
             }
         """
 
@@ -912,6 +1029,7 @@ class GpuGrayscaleVideoProcessor(
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
             varying vec2 vTexCoord;
+            varying vec2 vMaskCoord;
             uniform samplerExternalOES uTex;
             uniform float uIntensity;
             uniform float uContrast;
@@ -919,6 +1037,8 @@ class GpuGrayscaleVideoProcessor(
             uniform vec2 uTexelSize;
             uniform float uColorPreset;
             uniform float uWarpStrength;
+            uniform float uBgReplace;
+            uniform sampler2D uMaskTex;
             void main() {
                 vec2 uv = vTexCoord;
                 if (abs(uWarpStrength) > 0.001) {
@@ -966,6 +1086,11 @@ class GpuGrayscaleVideoProcessor(
                         dot(graded, vec3(0.272, 0.534, 0.131))
                     );
                     graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
+                }
+                if (uBgReplace > 0.5) {
+                    float m = texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r;
+                    vec3 bg = mix(vec3(0.06, 0.11, 0.22), vec3(0.14, 0.26, 0.42), vMaskCoord.y);
+                    graded = mix(bg, graded, m);
                 }
                 gl_FragColor = vec4(graded, c.a);
             }
@@ -974,6 +1099,7 @@ class GpuGrayscaleVideoProcessor(
         private const val FRAGMENT_SHADER_RGB = """
             precision mediump float;
             varying vec2 vTexCoord;
+            varying vec2 vMaskCoord;
             uniform sampler2D uTex;
             uniform float uIntensity;
             uniform float uContrast;
@@ -981,6 +1107,8 @@ class GpuGrayscaleVideoProcessor(
             uniform vec2 uTexelSize;
             uniform float uColorPreset;
             uniform float uWarpStrength;
+            uniform float uBgReplace;
+            uniform sampler2D uMaskTex;
             void main() {
                 vec2 uv = vTexCoord;
                 if (abs(uWarpStrength) > 0.001) {
@@ -1028,6 +1156,11 @@ class GpuGrayscaleVideoProcessor(
                         dot(graded, vec3(0.272, 0.534, 0.131))
                     );
                     graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
+                }
+                if (uBgReplace > 0.5) {
+                    float m = texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r;
+                    vec3 bg = mix(vec3(0.06, 0.11, 0.22), vec3(0.14, 0.26, 0.42), vMaskCoord.y);
+                    graded = mix(bg, graded, m);
                 }
                 gl_FragColor = vec4(graded, c.a);
             }

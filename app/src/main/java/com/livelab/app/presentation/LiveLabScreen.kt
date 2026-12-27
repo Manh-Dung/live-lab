@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
@@ -85,6 +87,7 @@ fun LiveLabScreen(
     onContrastChange: (Float) -> Unit,
     onSkinSmoothingChange: (Float) -> Unit,
     onColorPresetChange: (ColorPreset) -> Unit,
+    onWarpStrengthChange: (Float) -> Unit,
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
     onMusicGainChange: (Float) -> Unit,
@@ -208,8 +211,10 @@ fun LiveLabScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 360.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Color(0xCC0E1014))
+                    .background(Color(0xB30E1014))
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -395,6 +400,11 @@ fun LiveLabScreen(
                                 onClick = { onFaceOverlayModeChange(FaceOverlayMode.WRIST_TRAILS) },
                                 label = { Text(stringResource(R.string.overlay_trails), maxLines = 1) },
                             )
+                            FilterChip(
+                                selected = currentMode == FaceOverlayMode.BACKGROUND_REPLACE,
+                                onClick = { onFaceOverlayModeChange(FaceOverlayMode.BACKGROUND_REPLACE) },
+                                label = { Text(stringResource(R.string.overlay_bg_replace), maxLines = 1) },
+                            )
                         }
 
                         val grayscaleSliderState = remember {
@@ -477,6 +487,34 @@ fun LiveLabScreen(
                         Slider(
                             state = smoothSliderState,
                             onValueChange = onSkinSmoothingChange,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        val warpNorm = (
+                            (state.effectConfig.clampedWarpStrength - EffectConfig.MIN_WARP) /
+                                (EffectConfig.MAX_WARP - EffectConfig.MIN_WARP)
+                            ).coerceIn(0f, 1f)
+                        val warpSliderState = remember { SliderState(value = warpNorm) }
+                        LaunchedEffect(warpNorm) {
+                            if (warpSliderState.value != warpNorm) {
+                                warpSliderState.value = warpNorm
+                            }
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.label_warp,
+                                (state.effectConfig.clampedWarpStrength * 200).toInt(),
+                            ),
+                            color = Color(0xFFE5EAF0),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Slider(
+                            state = warpSliderState,
+                            onValueChange = { norm ->
+                                onWarpStrengthChange(
+                                    EffectConfig.MIN_WARP + norm * (EffectConfig.MAX_WARP - EffectConfig.MIN_WARP),
+                                )
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
 
