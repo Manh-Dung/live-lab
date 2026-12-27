@@ -409,7 +409,9 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
   - **Bước 2 (dừng giữa lúc đang nối lại):** `21:16:17.213 RECONNECTING` -> `21:16:24.475 STOPPING` -> `21:16:24.681 STOPPED detail=none err=none` (`206 ms`, không crash, không tự phát lại) — **Đạt**.
   - **Bước 3 (mất mạng ~28,8 s):** `21:17:06.777 sid=2 RECONNECTING mic_muted=true` -> `21:17:35.589 RECONNECTED_START` -> `21:17:36.001 RECONNECTED_LIVE mic_muted=true` (`412 ms` reconcile, tự phục hồi sạch) — **Đạt**.
   - **Bước 6 (tai nghe/BT) & ra nền:** người dùng xác nhận đạt, không crash; `21:19:58.327 STOPPING detail=backgrounded` -> `21:19:59.123 STOPPED detail=backgrounded err=none`. `exit-info` không có crash mới sau bản sửa (chỉ còn crash cũ lúc `21:11:16.692`).
-- Chưa thử trên thiết bị thật: **bước 4** (chuyển Wi-Fi sang 4G) và **bước 5** (cuộc gọi đến).
+  - **Bước 4 (Wi-Fi sang 4G trên Xiaomi 13T `2306EPN60G` / `aristotle`, `27/12/2026`, `Development token server` đã tắt `OFF`):** `23:27:57.951 sid=1 RECONNECTING mic_muted=false` -> `23:28:02.838 RECONNECTED_START mic_muted=false` -> `23:28:03.447 RECONNECTED_LIVE mic_muted=false` (`4,89 s` reconnect + `0,61 s` reconcile = **`5,5 s`** tự phục hồi sạch, giữ nguyên `mic_muted=false`) — **Đạt**.
+  - **Bước 5 (cuộc gọi đến / ra nền trên Xiaomi 13T `2306EPN60G`):** `sid=1, 2, 3` đều dừng sạch `STOPPING -> STOPPED detail=backgrounded err=none` trong `0,51–0,79 s` (`23:31:48.938->.723`, `23:32:32.424->.186`, `23:33:52.320->.830`), không tự phát lại. `CRASH BUFFER` không có crash `com.livelab.app`, `exit-info` chỉ có `FORCE STOP` thủ công lúc `23:25:45`, `Active Camera Clients: []` (`DISCONNECT device 1` lúc `23:33:52`) — **Đạt**.
+- **Trạng thái 10C:** hoàn tất cả 6/6 bước thực tế trên thiết bị thật (bước 1, 2, 3, 6 trên Redmi Note 9 Pro `joyeuse`; bước 4, 5 trên Xiaomi 13T `aristotle`).
 
 ### Chặng 10D. Chat, tim và điều phối sự kiện (P1)
 
