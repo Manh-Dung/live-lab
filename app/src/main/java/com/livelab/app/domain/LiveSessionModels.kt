@@ -64,6 +64,7 @@ data class EffectConfig(
     val skinSmoothing: Float = 0f,
     val colorPreset: ColorPreset = ColorPreset.NONE,
     val warpStrength: Float = 0f,
+    val cubeLut: CubeLut? = null,
 ) {
     val clampedIntensity: Float
         get() = grayscaleIntensity.coerceIn(0f, 1f)

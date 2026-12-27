@@ -6,8 +6,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Parsed 3D LUT (.cube) packed as a 2D RGBA atlas (width = size * size, height = size)
- * so OpenGL ES 2.0 devices can sample it with GL_TEXTURE_2D without sampler3D.
+ * Parsed 3D LUT (.cube) packed as RGBA tiles, one tile per blue slice.
  */
 class CubeLut(
     val size: Int,
@@ -15,74 +14,71 @@ class CubeLut(
     val atlasHeight: Int,
     val rgbaBytes: ByteArray,
 ) {
+    val tileColumns: Int get() = minOf(size, 8)
+
     init {
         require(size in MIN_SIZE..MAX_SIZE) { "Invalid LUT_3D_SIZE: $size" }
-        require(atlasWidth == size * size && atlasHeight == size) { "Unexpected atlas dimensions" }
+        require(atlasWidth == size * tileColumns && atlasHeight == size * ((size + tileColumns - 1) / tileColumns)) { "Unexpected atlas dimensions" }
         require(rgbaBytes.size == atlasWidth * atlasHeight * 4) { "Unexpected RGBA byte size" }
     }
 
     companion object {
         const val MIN_SIZE = 2
         const val MAX_SIZE = 65
+        private val WHITESPACE = Regex("\\s+")
 
         fun parseCube(text: String): CubeLut {
-            var lutSize = -1
-            val expectedMin = 0
-            val rgb = ArrayList<Float>()
+            var size = 0
+            var columns = 0
+            var width = 0
+            var height = 0
+            var rgba = ByteArray(0)
+            var entries = 0
 
-            for (rawLine in text.lineSequence()) {
+            for (rawLine in text.removePrefix("\uFEFF").lineSequence()) {
                 val line = rawLine.substringBefore('#').trim()
                 if (line.isEmpty()) continue
-                if (line.startsWith("LUT_3D_SIZE", ignoreCase = true)) {
-                    val parts = line.split(Regex("\\s+"))
-                    require(parts.size == 2) { "Malformed LUT_3D_SIZE line" }
-                    lutSize = parts[1].toIntOrNull()
-                        ?: throw IllegalArgumentException("Non-integer LUT_3D_SIZE")
-                    require(lutSize in MIN_SIZE..MAX_SIZE) { "LUT_3D_SIZE out of range: $lutSize" }
-                    continue
-                }
-                if (line.startsWith("TITLE", ignoreCase = true) ||
-                    line.startsWith("DOMAIN_MIN", ignoreCase = true) ||
-                    line.startsWith("DOMAIN_MAX", ignoreCase = true) ||
-                    line.startsWith("LUT_1D_SIZE", ignoreCase = true)
-                ) {
-                    continue
-                }
-                val parts = line.split(Regex("\\s+"))
-                require(parts.size == 3) { "Expected 3 float values per LUT entry" }
-                val r = parts[0].toFloatOrNull() ?: throw IllegalArgumentException("Invalid R value")
-                val g = parts[1].toFloatOrNull() ?: throw IllegalArgumentException("Invalid G value")
-                val b = parts[2].toFloatOrNull() ?: throw IllegalArgumentException("Invalid B value")
-                rgb.add(r.coerceIn(0f, 1f))
-                rgb.add(g.coerceIn(0f, 1f))
-                rgb.add(b.coerceIn(0f, 1f))
-            }
-
-            require(lutSize in MIN_SIZE..MAX_SIZE) { "Missing LUT_3D_SIZE" }
-            val count = lutSize * lutSize * lutSize
-            require(rgb.size == count * 3 && count > expectedMin) {
-                "Expected $count entries (${count * 3} floats), got ${rgb.size}"
-            }
-
-            val atlasWidth = lutSize * lutSize
-            val atlasHeight = lutSize
-            val rgba = ByteArray(atlasWidth * atlasHeight * 4)
-            // .cube order: R fastest, then G, then B -> pack tile (B, G) with X = B * size + R, Y = G.
-            var src = 0
-            for (b in 0 until lutSize) {
-                for (g in 0 until lutSize) {
-                    for (r in 0 until lutSize) {
-                        val x = b * lutSize + r
-                        val dst = (g * atlasWidth + x) * 4
-                        rgba[dst] = (rgb[src] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
-                        rgba[dst + 1] = (rgb[src + 1] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
-                        rgba[dst + 2] = (rgb[src + 2] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
-                        rgba[dst + 3] = 255.toByte()
-                        src += 3
+                val parts = line.split(WHITESPACE, limit = 4)
+                when (parts[0].uppercase()) {
+                    "TITLE" -> Unit
+                    "LUT_3D_SIZE" -> {
+                        require(size == 0 && parts.size == 2) { "Malformed LUT_3D_SIZE" }
+                        size = parts[1].toIntOrNull() ?: throw IllegalArgumentException("Invalid LUT_3D_SIZE")
+                        require(size in MIN_SIZE..MAX_SIZE) { "Invalid LUT_3D_SIZE" }
+                        columns = minOf(size, 8)
+                        width = size * columns
+                        height = size * ((size + columns - 1) / columns)
+                        rgba = ByteArray(width * height * 4)
+                    }
+                    "DOMAIN_MIN", "DOMAIN_MAX" -> {
+                        val expected = if (parts[0].equals("DOMAIN_MIN", ignoreCase = true)) 0f else 1f
+                        require(parts.size == 4 && parts.drop(1).all { it.toFloatOrNull() == expected }) {
+                            "Only the default LUT domain [0, 1] is supported"
+                        }
+                    }
+                    else -> {
+                        require(size > 0 && parts.size == 3 && entries < size * size * size) {
+                            "Unexpected LUT entry"
+                        }
+                        val red = entries % size
+                        val green = entries / size % size
+                        val blue = entries / (size * size)
+                        val x = blue % columns * size + red
+                        val y = blue / columns * size + green
+                        val offset = (y * width + x) * 4
+                        for (channel in 0..2) {
+                            val value = parts[channel].toFloatOrNull()
+                            require(value != null && value.isFinite()) { "Invalid LUT value" }
+                            rgba[offset + channel] = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
+                        }
+                        rgba[offset + 3] = 255.toByte()
+                        entries++
                     }
                 }
             }
-            return CubeLut(lutSize, atlasWidth, atlasHeight, rgba)
+
+            require(size > 0 && entries == size * size * size) { "Incorrect number of LUT entries" }
+            return CubeLut(size, width, height, rgba)
         }
     }
 }

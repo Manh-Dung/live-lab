@@ -1,6 +1,7 @@
 package com.livelab.app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -32,6 +33,19 @@ class MainActivity : ComponentActivity() {
         val permanentlyDenied = denied.isNotEmpty() &&
             denied.any { perm -> !shouldShowRequestPermissionRationale(perm) }
         viewModel.refreshPermissions(permanentlyDenied = permanentlyDenied)
+    }
+
+    private val cubePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importCubeLut(uri)
+    }
+
+    private fun selectCubeLut() {
+        try {
+            // Providers can report .cube files as text/plain, octet-stream or a custom MIME type.
+            cubePicker.launch(arrayOf("*/*"))
+        } catch (_: ActivityNotFoundException) {
+            viewModel.reportLutError(R.string.error_cube_picker)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +87,9 @@ class MainActivity : ComponentActivity() {
                 LiveLabScreen(
                     state = state,
                     interactionStateFlow = viewModel.interactionState,
+                    lutImportFlow = viewModel.lutImport,
+                    rejectedLutFlow = viewModel.rejectedLut,
+                    audioBandsFlow = viewModel.audioBands,
                     activeRoom = activeRoom,
                     previewTrack = previewTrack,
                     remoteVideoTracks = remoteVideoTracks,
@@ -89,6 +106,8 @@ class MainActivity : ComponentActivity() {
                     onContrastChange = viewModel::setContrast,
                     onSkinSmoothingChange = viewModel::setSkinSmoothing,
                     onColorPresetChange = viewModel::setColorPreset,
+                    onSelectCube = ::selectCubeLut,
+                    onClearCube = viewModel::clearCubeLut,
                     onWarpStrengthChange = viewModel::setWarpStrength,
                     onFaceOverlayModeChange = viewModel::setFaceOverlayMode,
                     onMicGainChange = viewModel::setMicGain,

@@ -7,8 +7,11 @@ import com.livelab.app.application.EffectControl
 import com.livelab.app.application.LiveSession
 import com.livelab.app.application.PublishFailure
 import com.livelab.app.application.requirePreview
+import com.livelab.app.domain.AudioBands
+import com.livelab.app.domain.AudioSpectrum
 import com.livelab.app.domain.BitrateBaseline
 import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.CubeLut
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FrameDebugInfo
 import com.livelab.app.domain.GiftEvent
@@ -45,6 +48,7 @@ import io.livekit.android.room.track.VideoCodec
 import io.livekit.android.room.track.VideoEncoding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -56,7 +60,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
 class LiveKitLiveSession(
     private val context: Context,
@@ -83,8 +90,42 @@ class LiveKitLiveSession(
     private val segmenterAnalyzer = MediaPipeSegmenterAnalyzer(context = context.applicationContext)
     private val audioMixer = MixerCapturePostProcessor()
 
+    private val _rejectedLut = MutableStateFlow<CubeLut?>(null)
+    val rejectedLut = _rejectedLut.asStateFlow()
+
+    val audioBands: Flow<AudioBands> = flow {
+        val size = MixerCapturePostProcessor.FFT_SIZE
+        val samples = FloatArray(size)
+        val real = FloatArray(size)
+        val imag = FloatArray(size)
+        var startPosition = audioMixer.fftSamplePosition
+        var lastPosition = startPosition
+        val silence = AudioBands(0f, 0f, 0f)
+        emit(silence)
+        while (currentCoroutineContext().isActive) {
+            delay(67L)
+            if (lastThermalLevel == ThermalLevel.SEVERE) {
+                startPosition = audioMixer.fftSamplePosition
+                emit(silence)
+                continue
+            }
+            val window = audioMixer.copyRecentSamples(samples, startPosition)
+            if (window == null || window.position == lastPosition) {
+                emit(silence)
+                continue
+            }
+            lastPosition = window.position
+            val bands = AudioSpectrum.analyzeBands(samples, window.sampleRateHz, real, imag)
+            emit(AudioBands(meterLevel(bands.bass), meterLevel(bands.mid), meterLevel(bands.treble)))
+        }
+    }.flowOn(Dispatchers.Default)
+
+    private fun meterLevel(magnitude: Float): Float =
+        sqrt((magnitude * 8f).coerceIn(0f, 1f))
+
     private val videoProcessor = GpuGrayscaleVideoProcessor(
         onFrameInfo = { info -> _frameInfo.value = info },
+        onLutRejected = { _rejectedLut.value = it },
         faceAnalyzer = faceAnalyzer,
         poseAnalyzer = poseAnalyzer,
         segmenterAnalyzer = segmenterAnalyzer,

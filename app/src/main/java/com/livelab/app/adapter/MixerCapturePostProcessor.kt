@@ -40,7 +40,12 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
     private var cursor: Double = 0.0
     private val fftRing: FloatArray = FloatArray(FFT_SIZE)
     @Volatile
-    private var fftWriteIdx: Int = 0
+    var fftSamplePosition: Long = 0L
+        private set
+
+    @Volatile
+    private var fftVersion: Long = 0L
+    private var fftSamplesAtCurrentRate = 0
     @Volatile
     var lastBandSampleRateHz: Int = LOOP_RATE
         private set
@@ -104,10 +109,12 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
 
         // WebRTC APM callbacks carry exactly 10 ms (100 callbacks/sec).
         val bandSampleRate = numFrames * 100.0
+        fftVersion++
+        if (lastBandSampleRateHz != bandSampleRate.toInt()) fftSamplesAtCurrentRate = 0
         lastBandSampleRateHz = bandSampleRate.toInt()
         val step = loopLen.toDouble() / bandSampleRate
         val basePos = buffer.position()
-        var ringIdx = fftWriteIdx
+        var ringIdx = (fftSamplePosition.toInt() and (FFT_SIZE - 1))
 
         if (bytesPerSample == 2) {
             var cur = cursor
@@ -129,7 +136,6 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
                 ringIdx = (ringIdx + 1) and (FFT_SIZE - 1)
             }
             cursor = cur
-            fftWriteIdx = ringIdx
 
             // Apply micGain to upper sub-bands without injecting baseband music.
             for (band in 1 until numBands) {
@@ -189,7 +195,6 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
                 ringIdx = (ringIdx + 1) and (FFT_SIZE - 1)
             }
             cursor = cur
-            fftWriteIdx = ringIdx
 
             // Apply micGain to upper sub-bands without injecting baseband music.
             for (band in 1 until numBands) {
@@ -206,19 +211,28 @@ class MixerCapturePostProcessor : AudioProcessorInterface {
                 }
             }
         }
+        fftSamplesAtCurrentRate = minOf(FFT_SIZE, fftSamplesAtCurrentRate + numFrames)
+        fftSamplePosition += numFrames
+        fftVersion++
     }
 
+    internal class SpectrumWindow(val position: Long, val sampleRateHz: Int)
+
     /**
-     * Off-callback snapshot copy of the most recent band-0 samples for FFT visualization.
+     * Copies a complete window, dropping it if the callback writes concurrently.
+     * The start boundary keeps samples from an earlier collector/session out of the FFT.
      */
-    fun copyRecentSamples(dst: FloatArray): Int {
-        val count = minOf(dst.size, FFT_SIZE)
-        val writePos = fftWriteIdx
-        val start = (writePos - count + FFT_SIZE) and (FFT_SIZE - 1)
-        for (i in 0 until count) {
+    internal fun copyRecentSamples(dst: FloatArray, startPosition: Long): SpectrumWindow? {
+        val version = fftVersion
+        if ((version and 1L) != 0L) return null
+        val position = fftSamplePosition
+        val rate = lastBandSampleRateHz
+        if (position - startPosition < dst.size || fftSamplesAtCurrentRate < dst.size) return null
+        val start = (position.toInt() - dst.size) and (FFT_SIZE - 1)
+        for (i in dst.indices) {
             dst[i] = fftRing[(start + i) and (FFT_SIZE - 1)]
         }
-        return count
+        return if (version == fftVersion) SpectrumWindow(position, rate) else null
     }
 
     companion object {

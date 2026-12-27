@@ -1,6 +1,7 @@
 package com.livelab.app.application
 
 import com.livelab.app.domain.ColorPreset
+import com.livelab.app.domain.CubeLut
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.GiftEvent
@@ -292,6 +293,13 @@ class LiveSessionCoordinator(
     fun setColorPreset(preset: ColorPreset) {
         val current = _state.value
         val config = current.effectConfig.copy(colorPreset = preset)
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
+    fun setCubeLut(lut: CubeLut?) {
+        val current = _state.value
+        val config = current.effectConfig.copy(cubeLut = lut)
         _state.value = current.copy(effectConfig = config)
         effectControl.applyEffect(config)
     }

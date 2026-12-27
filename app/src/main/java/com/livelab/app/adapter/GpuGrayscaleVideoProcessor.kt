@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.livelab.app.application.EffectControl
 import com.livelab.app.domain.ColorPreset
+import com.livelab.app.domain.CubeLut
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceAnalysisMath
 import com.livelab.app.domain.FaceLandmarkSnapshot
@@ -33,6 +34,7 @@ import kotlin.math.hypot
 
 class GpuGrayscaleVideoProcessor(
     private val onFrameInfo: (FrameDebugInfo) -> Unit,
+    private val onLutRejected: (CubeLut) -> Unit = {},
     private val faceAnalyzer: MediaPipeFaceAnalyzer? = null,
     private val poseAnalyzer: MediaPipePoseAnalyzer? = null,
     private val segmenterAnalyzer: MediaPipeSegmenterAnalyzer? = null,
@@ -52,6 +54,9 @@ class GpuGrayscaleVideoProcessor(
 
     @Volatile
     private var colorPreset: ColorPreset = ColorPreset.NONE
+
+    @Volatile
+    private var requestedLut: CubeLut? = null
 
     @Volatile
     private var warpStrength: Float = 0f
@@ -111,6 +116,11 @@ class GpuGrayscaleVideoProcessor(
     private var maskTexWidth: Int = 0
     private var maskTexHeight: Int = 0
     private var lastUploadedMaskNs: Long = 0L
+    private var lutTextureId = 0
+    private var attemptedLut: CubeLut? = null
+    private var uploadedLut: CubeLut? = null
+    private var oesLutLayoutLoc = -1
+    private var rgbLutLayoutLoc = -1
     private var pointColorLoc: Int = -1
     private var pointSizeLoc: Int = -1
 
@@ -157,6 +167,7 @@ class GpuGrayscaleVideoProcessor(
         contrast = config.clampedContrast
         skinSmoothing = config.clampedSkinSmoothing
         colorPreset = config.colorPreset
+        requestedLut = config.cubeLut
         warpStrength = config.clampedWarpStrength
         faceOverlayMode = config.faceOverlayMode
         syncAnalyzerStates()
@@ -229,6 +240,7 @@ class GpuGrayscaleVideoProcessor(
                 glContext = context
                 glHandler = Handler(looper)
             }
+            updateLutTexture(requestedLut)
             maybeSampleForAnalysis(buffer = buffer, rotation = frame.rotation, timestampNs = frame.timestampNs)
         }
 
@@ -246,6 +258,7 @@ class GpuGrayscaleVideoProcessor(
             kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON ||
             activeSmooth > PASSTHROUGH_EPSILON ||
             activePreset != ColorPreset.NONE ||
+            uploadedLut != null ||
             kotlin.math.abs(activeWarp) > PASSTHROUGH_EPSILON ||
             activeMask != null
         val needsRender = needsColorGrade || faceSnap != null || activePose != null
@@ -446,6 +459,19 @@ class GpuGrayscaleVideoProcessor(
             GLES20.glUniform1i(maskTexLoc, 1)
         }
 
+        val lutLayoutLoc = if (isOes) oesLutLayoutLoc else rgbLutLayoutLoc
+        val lut = uploadedLut
+        if (lut != null) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTextureId)
+            GLES20.glUniform4f(
+                lutLayoutLoc, lut.size.toFloat(), lut.tileColumns.toFloat(),
+                1f / lut.atlasWidth, 1f / lut.atlasHeight,
+            )
+        } else {
+            GLES20.glUniform4f(lutLayoutLoc, 0f, 0f, 0f, 0f)
+        }
+
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
         GLES20.glBindTexture(target, buffer.textureId)
@@ -461,6 +487,12 @@ class GpuGrayscaleVideoProcessor(
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         }
 
+        if (lut != null) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        }
+
         if (overlayMode == FaceOverlayMode.WRIST_TRAILS && poseSnapshot != null) {
             drawWristTrails(poseSnapshot, width, height, rotation)
         } else if (snapshot != null && snapshot.landmarks.isNotEmpty() && overlayAlpha > 0.01f) {
@@ -470,6 +502,51 @@ class GpuGrayscaleVideoProcessor(
                 FaceOverlayMode.OFF, FaceOverlayMode.WRIST_TRAILS, FaceOverlayMode.BACKGROUND_REPLACE -> Unit
             }
         }
+    }
+
+    private fun updateLutTexture(lut: CubeLut?) {
+        if (attemptedLut === lut) return
+        attemptedLut = lut
+        if (lut == null) {
+            if (lutTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(lutTextureId), 0)
+            lutTextureId = 0
+            uploadedLut = null
+            return
+        }
+
+        val maxSize = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxSize, 0)
+        if (maxOf(lut.atlasWidth, lut.atlasHeight) > maxSize[0]) {
+            onLutRejected(lut)
+            return
+        }
+
+        val pixels = ByteBuffer.allocateDirect(lut.rgbaBytes.size)
+        pixels.put(lut.rgbaBytes).flip()
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        val texture = IntArray(1)
+        GLES20.glGenTextures(1, texture, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, lut.atlasWidth, lut.atlasHeight, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels,
+        )
+        val uploadError = GLES20.glGetError()
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        if (texture[0] == 0 || uploadError != GLES20.GL_NO_ERROR) {
+            GLES20.glDeleteTextures(1, texture, 0)
+            onLutRejected(lut)
+            return
+        }
+
+        if (lutTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(lutTextureId), 0)
+        lutTextureId = texture[0]
+        uploadedLut = lut
     }
 
     private fun prepareLandmarkMatrix(rotation: Int) {
@@ -815,6 +892,7 @@ class GpuGrayscaleVideoProcessor(
             GLES20.glUniform1f(colorPresetLoc, 0f)
             GLES20.glUniform1f(warpLoc, 0f)
             GLES20.glUniform1f(bgReplaceLoc, 0f)
+            GLES20.glUniform4f(if (isOes) oesLutLayoutLoc else rgbLutLayoutLoc, 0f, 0f, 0f, 0f)
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
@@ -883,6 +961,8 @@ class GpuGrayscaleVideoProcessor(
             oesMaskTexLoc = created.getUniformLocation("uMaskTex")
             oesMaskMatrixLoc = created.getUniformLocation("uMaskMatrix")
             GLES20.glUniform1i(oesMaskTexLoc, 1)
+            oesLutLayoutLoc = created.getUniformLocation("uLutLayout")
+            GLES20.glUniform1i(created.getUniformLocation("uLut"), 2)
             oesShader = created
             return created
         }
@@ -901,6 +981,8 @@ class GpuGrayscaleVideoProcessor(
         rgbMaskTexLoc = created.getUniformLocation("uMaskTex")
         rgbMaskMatrixLoc = created.getUniformLocation("uMaskMatrix")
         GLES20.glUniform1i(rgbMaskTexLoc, 1)
+        rgbLutLayoutLoc = created.getUniformLocation("uLutLayout")
+        GLES20.glUniform1i(created.getUniformLocation("uLut"), 2)
         rgbShader = created
         return created
     }
@@ -950,6 +1032,10 @@ class GpuGrayscaleVideoProcessor(
         val shaders = listOfNotNull(oesShader, rgbShader, pointShader)
         val analysis = analysisFrameBuffer
         val maskTex = maskTextureId
+        val lutTex = lutTextureId
+        lutTextureId = 0
+        attemptedLut = null
+        uploadedLut = null
         oesShader = null
         rgbShader = null
         pointShader = null
@@ -966,6 +1052,7 @@ class GpuGrayscaleVideoProcessor(
             if (EGL14.eglGetCurrentContext() == owner) {
                 shaders.forEach { it.release() }
                 analysis?.release()
+                if (lutTex != 0) GLES20.glDeleteTextures(1, intArrayOf(lutTex), 0)
                 if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
             }
         }
@@ -1025,6 +1112,30 @@ class GpuGrayscaleVideoProcessor(
             }
         """
 
+        private const val LUT_GLSL = """
+            uniform sampler2D uLut;
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            #define LUT_PRECISION highp
+            #else
+            #define LUT_PRECISION mediump
+            #endif
+            uniform LUT_PRECISION vec4 uLutLayout;
+            vec3 lutSlice(LUT_PRECISION vec2 rg, LUT_PRECISION float slice) {
+                LUT_PRECISION float col = mod(slice, uLutLayout.y);
+                LUT_PRECISION float row = floor(slice / uLutLayout.y);
+                LUT_PRECISION vec2 texel = vec2(col, row) * uLutLayout.x + rg + 0.5;
+                return texture2D(uLut, texel * uLutLayout.zw).rgb;
+            }
+            vec3 applyLut(vec3 color) {
+                if (uLutLayout.x < 2.0) return color;
+                LUT_PRECISION float end = uLutLayout.x - 1.0;
+                LUT_PRECISION vec3 index = clamp(color, 0.0, 1.0) * end;
+                LUT_PRECISION float first = floor(index.b);
+                return mix(lutSlice(index.rg, first),
+                           lutSlice(index.rg, min(first + 1.0, end)), fract(index.b));
+            }
+        """
+
         private const val FRAGMENT_SHADER_OES = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
@@ -1039,6 +1150,7 @@ class GpuGrayscaleVideoProcessor(
             uniform float uWarpStrength;
             uniform float uBgReplace;
             uniform sampler2D uMaskTex;
+            $LUT_GLSL
             void main() {
                 vec2 uv = vTexCoord;
                 if (abs(uWarpStrength) > 0.001) {
@@ -1087,6 +1199,7 @@ class GpuGrayscaleVideoProcessor(
                     );
                     graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
                 }
+                graded = applyLut(graded);
                 if (uBgReplace > 0.5) {
                     float m = smoothstep(0.25, 0.75, texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r);
                     vec3 bg = mix(vec3(0.06, 0.11, 0.22), vec3(0.14, 0.26, 0.42), vMaskCoord.y);
@@ -1109,6 +1222,7 @@ class GpuGrayscaleVideoProcessor(
             uniform float uWarpStrength;
             uniform float uBgReplace;
             uniform sampler2D uMaskTex;
+            $LUT_GLSL
             void main() {
                 vec2 uv = vTexCoord;
                 if (abs(uWarpStrength) > 0.001) {
@@ -1157,6 +1271,7 @@ class GpuGrayscaleVideoProcessor(
                     );
                     graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
                 }
+                graded = applyLut(graded);
                 if (uBgReplace > 0.5) {
                     float m = smoothstep(0.25, 0.75, texture2D(uMaskTex, clamp(vMaskCoord, 0.0, 1.0)).r);
                     vec3 bg = mix(vec3(0.06, 0.11, 0.22), vec3(0.14, 0.26, 0.42), vMaskCoord.y);

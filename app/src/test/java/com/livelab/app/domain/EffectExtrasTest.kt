@@ -46,6 +46,25 @@ class EffectExtrasTest {
     }
 
     @Test
+    fun parseCube_packsBlueSlicesAcrossAtlasRows() {
+        val size = 9
+        val lut = CubeLut.parseCube(buildString {
+            appendLine("LUT_3D_SIZE $size")
+            repeat(size * size * size) { index ->
+                appendLine(if (index == 8 * size * size + 1) "1 0 0" else "0 0 0")
+            }
+        })
+        assertEquals(72, lut.atlasWidth)
+        assertEquals(18, lut.atlasHeight)
+        assertEquals(255, lut.rgbaBytes[(lut.atlasWidth * size + 1) * 4].toInt() and 0xFF)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun parseCube_rejectsNonFiniteValues() {
+        CubeLut.parseCube("LUT_3D_SIZE 2\n" + "NaN 0 0\n".repeat(8))
+    }
+
+    @Test
     fun analyzeBands_detectsLowAndMidFrequencies() {
         val sampleRate = 16000
         val n = 256

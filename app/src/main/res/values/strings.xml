@@ -76,4 +76,16 @@
     <string name="color_preset_warm">Ấm</string>
     <string name="color_preset_cool">Lạnh</string>
     <string name="color_preset_vintage">Vintage</string>
+    <string name="action_choose_cube">Chọn tệp .cube</string>
+    <string name="action_clear_cube">Gỡ LUT</string>
+    <string name="status_cube_loading">Đang đọc LUT</string>
+    <string name="label_cube_file">LUT 3D: %1$s</string>
+    <string name="error_cube_format">Cần tệp .cube 3D hợp lệ, kích thước LUT từ 2 đến 65 và miền màu mặc định.</string>
+    <string name="error_cube_read">Không đọc được tệp LUT.</string>
+    <string name="error_cube_picker">Không mở được trình chọn tệp.</string>
+    <string name="error_cube_gpu">GPU không áp dụng được tệp LUT này.</string>
+    <string name="label_audio_spectrum">Phổ âm thanh khi phát</string>
+    <string name="label_audio_bass">Trầm</string>
+    <string name="label_audio_mid">Trung</string>
+    <string name="label_audio_treble">Cao</string>
 </resources>

@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -44,8 +45,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livelab.app.R
+import com.livelab.app.domain.AudioBands
 import com.livelab.app.domain.CameraFacing
 import com.livelab.app.domain.ColorPreset
+import com.livelab.app.domain.CubeLut
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.InteractionState
@@ -63,6 +66,7 @@ import com.livelab.app.domain.SessionStatsSnapshot
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.RemoteVideoTrack
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 private const val DEFAULT_LIVEKIT_URL = "wss://live-lab-qvxfqksb.livekit.cloud"
@@ -71,6 +75,9 @@ private const val DEFAULT_LIVEKIT_URL = "wss://live-lab-qvxfqksb.livekit.cloud"
 fun LiveLabScreen(
     state: SessionState,
     interactionStateFlow: StateFlow<InteractionState>,
+    lutImportFlow: StateFlow<LutImportState>,
+    rejectedLutFlow: StateFlow<CubeLut?>,
+    audioBandsFlow: Flow<AudioBands>,
     activeRoom: Room?,
     previewTrack: LocalVideoTrack?,
     remoteVideoTracks: List<RemoteVideoTrack>,
@@ -87,6 +94,8 @@ fun LiveLabScreen(
     onContrastChange: (Float) -> Unit,
     onSkinSmoothingChange: (Float) -> Unit,
     onColorPresetChange: (ColorPreset) -> Unit,
+    onSelectCube: () -> Unit,
+    onClearCube: () -> Unit,
     onWarpStrengthChange: (Float) -> Unit,
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
@@ -523,6 +532,15 @@ fun LiveLabScreen(
                             onSelect = onColorPresetChange,
                         )
 
+                        LutFileControls(
+                            selected = state.effectConfig.cubeLut,
+                            importFlow = lutImportFlow,
+                            rejectedFlow = rejectedLutFlow,
+                            canOpenPicker = !state.isInRoom && !busy,
+                            onSelect = onSelectCube,
+                            onClear = onClearCube,
+                        )
+
                         val mixConfig = state.effectConfig.audioMixConfig
                         val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }
                         val musicSliderState = remember { SliderState(value = mixConfig.clampedMusicGain) }
@@ -564,6 +582,12 @@ fun LiveLabScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+                        }
+                        key(state.sessionId) {
+                            AudioSpectrumMeter(
+                                bandsFlow = audioBandsFlow,
+                                active = state.phase == SessionPhase.LIVE && !state.isMicMuted,
+                            )
                         }
                     } else if (state.isInRoom) {
                         Text(
@@ -658,6 +682,67 @@ private fun HeartButtonContainer(
         heartCount = interaction.heartCount,
         onClick = onClick,
     )
+}
+
+@Composable
+private fun LutFileControls(
+    selected: CubeLut?,
+    importFlow: StateFlow<LutImportState>,
+    rejectedFlow: StateFlow<CubeLut?>,
+    canOpenPicker: Boolean,
+    onSelect: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val state by importFlow.collectAsStateWithLifecycle()
+    val rejected by rejectedFlow.collectAsStateWithLifecycle()
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onSelect, enabled = canOpenPicker && !state.loading) {
+            Text(stringResource(if (state.loading) R.string.status_cube_loading else R.string.action_choose_cube))
+        }
+        if (state.fileName != null) {
+            TextButton(onClick = onClear, enabled = !state.loading) {
+                Text(stringResource(R.string.action_clear_cube))
+            }
+        }
+    }
+    state.fileName?.let { name ->
+        Text(
+            text = stringResource(R.string.label_cube_file, name),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    val errorRes = state.errorRes ?: R.string.error_cube_gpu.takeIf { selected != null && rejected === selected }
+    if (errorRes != null) {
+        Text(stringResource(errorRes), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun AudioSpectrumMeter(bandsFlow: Flow<AudioBands>, active: Boolean) {
+    val silence = AudioBands(0f, 0f, 0f)
+    val bands = if (active) {
+        val current by bandsFlow.collectAsStateWithLifecycle(initialValue = silence)
+        current
+    } else {
+        silence
+    }
+    Text(stringResource(R.string.label_audio_spectrum), style = MaterialTheme.typography.bodySmall)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AudioBandMeter(R.string.label_audio_bass, bands.bass, Modifier.weight(1f))
+        AudioBandMeter(R.string.label_audio_mid, bands.mid, Modifier.weight(1f))
+        AudioBandMeter(R.string.label_audio_treble, bands.treble, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun AudioBandMeter(labelRes: Int, level: Float, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(labelRes), style = MaterialTheme.typography.bodySmall)
+        LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable

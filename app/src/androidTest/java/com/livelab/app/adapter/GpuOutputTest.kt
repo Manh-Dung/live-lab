@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import com.livelab.app.domain.ColorPreset
+import com.livelab.app.domain.CubeLut
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import livekit.org.webrtc.EglBase
@@ -169,6 +170,39 @@ class GpuOutputTest {
             assertEquals(1L, processor.leases.returned)
             assertTrue("before=$before after=$after", (before[0] - before[1]) * (after[0] - after[1]) > 0)
             assertTrue("before=$before after=$after", before[2] !in 126..130 && after[2] in 126..130)
+        } finally {
+            held.forEach { it.release() }
+            close()
+            thread.quitSafely()
+        }
+    }
+
+    @Test
+    fun cubeLutChangesOutputAndClearingRestoresIt() {
+        open()
+        try {
+            val base = EffectConfig(faceOverlayMode = FaceOverlayMode.OFF)
+            processor.applyEffect(base)
+            send(8)
+            val original = take(8)
+            val before = sample(original)
+            giveBack(original)
+
+            val green = CubeLut.parseCube("LUT_3D_SIZE 2\n" + "0 1 0\n".repeat(8))
+            processor.applyEffect(base.copy(cubeLut = green))
+            send(8)
+            val graded = take(8)
+            val after = sample(graded)
+            giveBack(graded)
+            assertTrue("before=$before after=$after", before[0] - before[1] > 30)
+            assertTrue("before=$before after=$after", kotlin.math.abs(after[0] - after[1]) <= 2)
+            assertTrue("before=$before after=$after", after[1] > before[1] + 30)
+
+            processor.applyEffect(base)
+            send(8)
+            val restored = take(8)
+            assertEquals(before, sample(restored))
+            giveBack(restored)
         } finally {
             held.forEach { it.release() }
             close()

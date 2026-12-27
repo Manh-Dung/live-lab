@@ -396,4 +396,8 @@ Dùng hợp đồng ở mục 3 cho lựa chọn hiệu ứng, trạng thái vai
 
 Ưu tiên mẫu LiveKit, MediaPipe và các dự án ở mục 2. Đo từng bước LUT, lưới mặt, mask phân vùng và ghép nền trước khi kết hợp. Lấy đặc trưng nhịp từ dữ liệu âm thanh được phép sử dụng trên worker riêng. Không chờ AI hoặc FFT trong callback. Khi quá tải, bỏ trang trí trước, giữ âm thanh và lớp che riêng tư.
 
+Android dùng trình chọn tệp của hệ thống và đọc LUT một lần qua URI. `CubeLut` đóng gói từng lát màu xanh dương thành ô RGBA. Luồng EGL tải atlas khi chọn LUT hoặc khi tạo lại context. Shader OES/RGB nội suy từ hai lát liền kề trong cùng lượt dựng khung hình trước mã hóa. Khi tải texture thất bại trong cùng context, renderer giữ texture trước đó và UI báo lỗi. Có thể dùng nút Gỡ LUT để quay về các chỉnh màu sẵn có.
+
+Phổ âm thanh dùng cửa sổ 256 mẫu baseband sau mixer. Worker bỏ cửa sổ nếu callback đang ghi, chỉ phân tích mẫu mới của phiên đang hiển thị và tái sử dụng các buffer FFT. UI chỉ nhận ba mức phổ để hiển thị cục bộ. Mẫu âm thanh ở trong RAM.
+
 Với đồng phát, thử ghép track tại từng client trước. Ánh xạ ô hiển thị theo người tham gia và nguồn, thay subscription khi track được tạo lại. Khách rời thì tháo renderer của khách, giữ nguyên nguồn host. Bố cục cục bộ không tạo video tổng hợp chung. Chỉ nghiên cứu trộn trên dịch vụ khi có yêu cầu đầu ra chung và đã đánh giá chi phí. Quà mô phỏng không có giá trị tiền tệ. Quyền chặn trên dịch vụ và điểm PK chính thức cần kiểm chứng riêng trước khi mời người ngoài.
