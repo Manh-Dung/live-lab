@@ -632,7 +632,8 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 | 2 | `0,483 / 0,940` | `6,057 / 7,630` | `6,297 / 8,418` | `5,307 / 7,264` | `5,110 / 6,513` | `4,760 / 7,026` | `5,027 / 6,339` |
 
   - Chi phí GPU của 3 preset màu (`4,760–5,478 ms` p50) tương đương các shader 1-pass khác (`C1_gray`/`C2_contrast`/`C3_skin`). Đã nối chip chọn `Gốc` / `Ấm` / `Lạnh` / `Vintage` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity`, `LiveLabScreen` (`testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt) và xác nhận trực quan đạt (`ok`) trên camera xem trước Redmi Note 9 Pro ngày 27/12/2026 (bản `6d2d768`).
-- Chưa làm trong 10I: biến dạng lưới, 3D LUT texture từ tệp `.cube`, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel.
+  - **Bóng chuyển động (`afterimage`) trên pose trail ngày 27/12/2026:** thêm tối đa `AFTERIMAGE_COUNT = 4` chấm mờ dần (alpha `0.12..0.42`, kích thước `1.4..2.8× lineW`) ngay trong `drawSingleTrail` (`GpuGrayscaleVideoProcessor.kt`), tái dùng `trailVertices`, không thêm FBO/texture/cấp phát. `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `GpuOutputTest` trên Redmi Note 9 Pro (Adreno 618) đạt **`OK (4 tests)`** (`B_pass` p50 `0,391–0,478 ms`, `C1–C6` p50 `2,547–6,690 ms`, không hồi quy), và xác nhận trực quan đạt (`ok`) khi vung tay trên chế độ **`Vệt tay`**. Chưa đo tách riêng `drawSingleTrail` với `PoseTrailSnapshot` tổng hợp.
+- Chưa làm trong 10I: biến dạng lưới, 3D LUT texture từ tệp `.cube`, phân vùng người/thay nền, FFT theo nhạc và đo đối chiếu GPUPixel.
 
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 
@@ -651,7 +652,10 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
     - Chiều gửi ngược lại: bấm `Quà +5` trên Redmi -> Redmi lên **`PK: 20 điểm`**, Mac nhận đúng gói `{"v": 1, "id": "98e656b1-0de0-406a-b0dd-297dc6d2602b", "target": "host", "points": 5}` từ `redmi-host-10j`.
     - Sau khi khách rời (`700` khung): host vẫn **`Đang phát`** (`720×1280`, `lost=0`, `thermal=NORMAL`), gỡ ô khách sạch sẽ.
     - **Lỗi UX nhỏ phát hiện qua ảnh chụp:** khi chuyển nhánh Compose từ `Row` 2 video về 1 `VideoPreview`, `SurfaceView` cục bộ của host bị tạo lại và hiển thị nền đen tạm thời -> đã sửa bằng cách giữ `VideoPreview` chính trong cùng một `Row` cố định và **đã chụp kiểm chứng lại ngày 27/12/2026** (`live-lab-10j-fix`, commit `6aae6c4`): ảnh sau khi `mac-guest-10j-fix` rời phòng giữ nguyên `VideoPreview` host toàn màn hình (`Frame: 960×540 · xoay 270° · OES`, `Đang phát`), không bị đen.
-- Chưa kiểm chứng: quyền điều hành thật (`SERVICE_MODERATE`: tắt tiếng/chặn phía dịch vụ) trên phòng nhiều người phát thật.
+- **Kiểm chứng quyền điều hành phía dịch vụ (`SERVICE_MODERATE`) ngày 27/12/2026 (`live-lab-10j-mod`, API key tạm `temp-10j-mod` ký HS256 bằng `crypto.subtle` trong trình duyệt, không lưu secret/token ra đĩa hay log, đã xóa phòng và xóa/thu hồi key tạm ngay sau thử nghiệm):**
+  - Token thường (`roomAdmin: false`, `roomJoin: true`): `CreateRoom`, `ListParticipants`, `RemoveParticipant`, `MutePublishedTrack` đều bị từ chối với **HTTP `401` (`{"code":"unauthenticated","msg":"permissions denied"}`)**.
+  - Token điều hành (`roomAdmin: true`, `roomCreate: true`): `CreateRoom` trả **HTTP `200`** (`RM_tgtHxJP8FQJh`), `ListParticipants` trả **HTTP `200`**, `RemoveParticipant` và `MutePublishedTrack` (với `victim-10j` không tồn tại) vượt qua bước kiểm tra quyền và trả **HTTP `404` (`{"code":"not_found","msg":"participant does not exist"}`)**, `DeleteRoom` trả **HTTP `200`**.
+  - Xác nhận tách biệt rõ `LOCAL_BLOCK` (cục bộ, không gọi dịch vụ) và `SERVICE_MODERATE` (LiveKit Cloud thực thi quyền trên Twirp `RoomService`). Chưa chạy ca kick/mute trực tiếp một người phát đang kết nối thật.
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 

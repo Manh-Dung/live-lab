@@ -620,6 +620,25 @@ class GpuGrayscaleVideoProcessor(
             GLES20.glDrawArrays(GLES20.GL_LINES, 0, segVerts)
         }
 
+        // Draw fading afterimage ghost dots along the recent wrist trajectory.
+        val afterStart = (trail.size - 1 - AFTERIMAGE_COUNT).coerceAtLeast(0)
+        val afterEnd = trail.size - 1
+        if (afterEnd > afterStart) {
+            val span = (afterEnd - afterStart).toFloat()
+            for (idx in afterStart until afterEnd) {
+                val sample = trail[idx]
+                if (sample.breakTrail) continue
+                val progress = (idx - afterStart + 1).toFloat() / span
+                trailVertices.clear()
+                putMappedVertex(trailVertices, sample.x, sample.y)
+                trailVertices.flip()
+                GLES20.glUniform1f(pointSizeLoc, lineW * (1.4f + 1.4f * progress))
+                GLES20.glUniform4f(pointColorLoc, r, g, b, 0.12f + 0.30f * progress)
+                shader.setVertexAttribArray("aPosition", 2, trailVertices)
+                GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 1)
+            }
+        }
+
         // Draw glowing dot at latest valid wrist position.
         val last = trail.last()
         trailVertices.clear()
@@ -845,6 +864,7 @@ class GpuGrayscaleVideoProcessor(
         private const val GLASSES_FILL_VERTS = 12
         private const val GLASSES_LINE_VERTS = 22
         private const val MAX_TRAIL_VERTS = 48
+        private const val AFTERIMAGE_COUNT = 4
         private const val POSE_HOLD_MS = 600L
 
         private const val POINT_VERTEX_SHADER = """
