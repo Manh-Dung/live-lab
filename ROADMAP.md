@@ -714,6 +714,13 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
     - Đã xóa phòng và thu hồi vĩnh viễn `temp-10j-live` trên LiveKit Cloud.
   - Xác nhận tách biệt rõ `LOCAL_BLOCK` (cục bộ, không gọi dịch vụ) và `SERVICE_MODERATE` (LiveKit Cloud thực thi quyền trên Twirp `RoomService`).
 
+**Kiểm chứng ba vai khi khách mất kết nối và quay lại (27/12/2026, bản release `a1767c1`):**
+
+- Phòng kín LiveKit Cloud, Redmi Note 9 Pro làm host VP8, tắt micro. Hai tiến trình LiveKit Python 1.4.0 trên Mac làm khách và viewer. Khách phát khung màu tổng hợp 360 × 640 ở 20 FPS. Gói Build trước thử dùng 209/5.000 phút, 2/50 GB, 0 USD.
+- Chủ động buộc dừng tiến trình khách trên Mac để mô phỏng việc khách biến mất đột ngột. Viewer nhận sự kiện rời phòng và gỡ track sau 21,54 giây. Trong 10 giây giữ phòng chỉ còn host và viewer, viewer giải mã 100 khung hình của host. Khi khách vào lại cùng danh tính, viewer nhận track khách mới và vẫn giữ nguyên track host. Cả lượt giải mã 673 khung của host, khoảng cách lớn nhất giữa hai khung quan sát được là 201 ms. Viewer có đúng hai track video khi khách quay lại. Redmi tiếp tục hiện Đang phát và ô khách hiển thị đúng màu mới.
+- Hai lần gửi cùng quà 5 điểm ở lần vào đầu cho tổng 5 điểm. Sau khi khách quay lại, gửi lại quà cũ và gửi thêm một quà mới 10 điểm cho tổng 15 điểm.
+- Phép thử xác nhận khách khởi động lại tiến trình rồi vào phòng với cùng danh tính. Viewer chạy SDK trên Mac. Chưa thử SDK tự nối lại khi mạng của khách chập chờn hoặc bố cục viewer native trong cùng kịch bản. Đã tắt Development Token Server sau lượt thử.
+
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
 | Khi gặp vấn đề | Thí nghiệm tiếp theo |
