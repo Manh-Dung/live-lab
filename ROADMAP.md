@@ -484,7 +484,12 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Ghi nhận quan trọng:
   - Mac Chromium giải mã H.264 bằng phần cứng (`ExternalDecoder (VideoToolboxVideoDecoder)`), còn VP8 dùng `libvpx`. Trên cảnh tĩnh, H.264 chỉ dùng `~302–305 kbps` so với `~965–2316 kbps` của VP8 (cần đo thêm khi chuyển động mạnh trước khi chốt đổi mặc định).
   - Khi bật `Simulcast`, `parseRtcStatsSample` trên host lấy mục `outbound-rtp` đầu tiên (lớp thấp `180 × 320 @ 13–16 FPS`), cần ưu tiên lớp cao nhất hoặc hiển thị nhiều lớp khi muốn đối chiếu `outbound-rtp` của simulcast trên UI.
-  - Chưa đo: `Adaptive Stream` riêng biệt, chuyển đổi cửa sổ nhỏ/ẩn, và 3 lượt H.264 khi có chuyển động nhanh.
+  - Đã sửa `parseRtcStatsSample` (commit `57e704e`) và xác minh live ngày 27/12/2026 trên `live-lab-10f-adapt` (`VP8 + Simulcast`): Redmi `LiveLabStats` báo đúng lớp cao nhất **`720×1280 @ 30,00 FPS` (`1693,4–1804,9 kbps`, `lost=0`, `thermal=NORMAL`)**.
+  - **Adaptive Stream (phía Mac Chromium `meet.livekit.io`, cùng phiên `VP8 + Simulcast`):**
+    - Viewport `1280 × 800`: **`720 × 1280` @ `29,72 FPS`**, **`1692,6 kbps`**.
+    - Thu nhỏ viewport `320 × 240`: tự hạ xuống **`180 × 320` @ `14,99 FPS`**, **`124,6 kbps`** (giảm ~`13,6×` băng thông).
+    - Phục hồi viewport `1280 × 800`: tự tăng lại **`720 × 1280` @ `29,73 FPS`**, **`1636,3 kbps`**.
+  - Chưa đo: 3 lượt H.264 vs VP8 khi có chuyển động nhanh.
 
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 
@@ -519,10 +524,19 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Thử riêng LUT màu, làm mịn da, biến dạng lưới, sticker, phân vùng người, thay nền, vệt chuyển động và hiệu ứng theo nhịp. So sánh mẫu mã nguồn mở ở mục 2 với shader tối giản trước khi chọn.
 - **Đạt cho từng hiệu ứng khi** viewer xác nhận đúng chiều trong bài nhảy 60 giây, mất nhận diện và đổi camera đều an toàn. Đổi hiệu ứng không phát lại track. Ghi chi phí AI và GPU riêng, ngưỡng giảm tải, kiểm tra giấy phép model và chạy lại 10H cho cấu hình chọn giữ.
 
+**Tiến độ bước đầu 27/12/2026 (chưa commit):**
+- Đã thêm tham số `contrast` (`0.5–1.8`, mặc định `1.0`) vào `EffectConfig` và uniform `uContrast` ngay trong cùng một lượt GLSL fragment shader (cả `OES` và `RGB`, không thêm FBO, texture hay dependency mới). Khi `grayscale=0` và `contrast=1.0` giữ nguyên đường passthrough.
+- Đã nối `setContrast` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity` và thanh trượt `Tương phản (GPU)` trên `LiveLabScreen`. `testDebugUnitTest` (`60/60`), `lintDebug`, `assembleDebug` đạt.
+- Chưa làm trong 10I: làm mịn da, biến dạng lưới, LUT màu đầy đủ, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPU/GPUPixel trên bài nhảy 60 giây.
+
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 
 - Thử phòng kín có host, khách và viewer. Ghép bố cục hai người, mô phỏng quà không thanh toán, thử tắt tiếng, chặn và khách rời bất ngờ.
 - **Đạt khi** khách vào, rời và nối lại không làm mất track host. Viewer hiển thị đúng người, điểm không tăng hai lần vì sự kiện trùng. Phân biệt chặn cục bộ với quyền điều hành trên dịch vụ. Chưa xác minh quyền thật thì chỉ ghi nhận mô phỏng. Không mở phòng công khai.
+
+**Tiến độ bước đầu 27/12/2026 (chưa commit):**
+- Đã thêm miền nghiệp vụ thuần `domain/CoHostModels.kt` (`ModerationScope`: `LOCAL_BLOCK` vs `SERVICE_MODERATE`, `GiftEvent`, `PkScoreState`, `PkScoreLedger` chống trùng theo `(sessionId, sender, id)` FIFO `256` và bỏ quà của người bị chặn cục bộ).
+- Kiểm thử `CoHostModelsTest` đạt (nằm trong `60/60` unit test); chưa nối vào phòng nhiều người phát/PK thật và chưa kiểm chứng quyền điều hành trên dịch vụ.
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
