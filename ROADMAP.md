@@ -558,7 +558,17 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 
 **Tiến độ bước đầu 27/12/2026 (chưa commit):**
 - Đã thêm miền nghiệp vụ thuần `domain/CoHostModels.kt` (`ModerationScope`: `LOCAL_BLOCK` vs `SERVICE_MODERATE`, `GiftEvent`, `PkScoreState`, `PkScoreLedger` chống trùng theo `(sessionId, sender, id)` FIFO `256` và bỏ quà của người bị chặn cục bộ).
-- Kiểm thử `CoHostModelsTest` đạt (nằm trong `60/60` unit test); chưa nối vào phòng nhiều người phát/PK thật và chưa kiểm chứng quyền điều hành trên dịch vụ.
+- Kiểm thử `CoHostModelsTest` đạt (nằm trong `61/61` unit test).
+- **Nối data channel `livelab-pk` + bố cục chia đôi 2 video (27/12/2026, chưa commit):**
+  - `LiveKitLiveSession` thêm topic `livelab-pk` (`RELIABLE`), lấy `sender` từ `event.participant?.identity?.value` và `sessionId` cục bộ; thêm `remoteVideoTracks: StateFlow<List<RemoteVideoTrack>>` (tối đa 2 track).
+  - `LiveSessionCoordinator` nối `liveSession.gifts` qua `PkScoreLedger`, thêm `sendGift` / `toggleLocalBlock` (tách riêng `LOCAL_BLOCK` khỏi `SERVICE_MODERATE`), reset khi rời phòng. `LiveLabScreen` tự chia đôi `Row` 2 video khi có khách phát.
+  - **Kiểm chứng live (`live-lab-10j`, Redmi Note 9 Pro `Host (Phát)` + Mac `livekit` Python `mac-guest-10j` phát video gradient `360×640 @ 20 FPS`, đã tắt lại Development Token Server):**
+    - Ảnh chụp thật trên Redmi xác nhận **chia đôi 2 video** (trái: camera trước host, phải: video gradient xanh-cam của khách).
+    - Chống đếm đôi: Mac gửi `g-dup-1` (`5` điểm) **2 lần** + `g-2` (`10` điểm) -> Redmi hiển thị đúng **`PK: 15 điểm`** (không cộng đôi thành `20`).
+    - Chiều gửi ngược lại: bấm `Quà +5` trên Redmi -> Redmi lên **`PK: 20 điểm`**, Mac nhận đúng gói `{"v": 1, "id": "98e656b1-0de0-406a-b0dd-297dc6d2602b", "target": "host", "points": 5}` từ `redmi-host-10j`.
+    - Sau khi khách rời (`700` khung): host vẫn **`Đang phát`** (`720×1280`, `lost=0`, `thermal=NORMAL`), gỡ ô khách sạch sẽ.
+    - **Lỗi UX nhỏ phát hiện qua ảnh chụp:** khi chuyển nhánh Compose từ `Row` 2 video về 1 `VideoPreview`, `SurfaceView` cục bộ của host bị tạo lại và hiển thị nền đen tạm thời -> đã sửa bằng cách giữ `VideoPreview` chính trong cùng một `Row` cố định (chưa chụp kiểm chứng lại sau sửa).
+- Chưa kiểm chứng: quyền điều hành thật (`SERVICE_MODERATE`: tắt tiếng/chặn phía dịch vụ) trên phòng nhiều người phát thật.
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
