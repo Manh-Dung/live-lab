@@ -88,6 +88,10 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
         coordinator.setGrayscaleIntensity(intensity)
     }
 
+    fun setContrast(contrast: Float) {
+        coordinator.setContrast(contrast)
+    }
+
     fun setFaceOverlayMode(mode: FaceOverlayMode) {
         coordinator.setFaceOverlayMode(mode)
     }

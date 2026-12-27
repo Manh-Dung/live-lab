@@ -257,6 +257,14 @@ class LiveSessionCoordinator(
         effectControl.applyEffect(config)
     }
 
+    fun setContrast(contrast: Float) {
+        val current = _state.value
+        val clamped = contrast.coerceIn(EffectConfig.MIN_CONTRAST, EffectConfig.MAX_CONTRAST)
+        val config = current.effectConfig.copy(contrast = clamped)
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
     fun setFaceOverlayMode(mode: FaceOverlayMode) {
         val current = _state.value
         val config = current.effectConfig.copy(faceOverlayMode = mode)

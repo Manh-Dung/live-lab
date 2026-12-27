@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.livelab.app.R
 import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.MessageDelivery
 import com.livelab.app.domain.MetricSource
@@ -74,6 +75,7 @@ fun LiveLabScreen(
     onSwitchCamera: () -> Unit,
     onToggleMicMute: () -> Unit,
     onGrayscaleChange: (Float) -> Unit,
+    onContrastChange: (Float) -> Unit,
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
     onMusicGainChange: (Float) -> Unit,
@@ -363,19 +365,58 @@ fun LiveLabScreen(
                                 grayscaleSliderState.value = state.effectConfig.clampedIntensity
                             }
                         }
-                        Text(
-                            text = stringResource(
-                                R.string.label_grayscale_intensity,
-                                (state.effectConfig.clampedIntensity * 100).toInt(),
-                            ),
-                            color = Color(0xFFE5EAF0),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Slider(
-                            state = grayscaleSliderState,
-                            onValueChange = onGrayscaleChange,
+                        val contrastNorm = (
+                            (state.effectConfig.clampedContrast - EffectConfig.MIN_CONTRAST) /
+                                (EffectConfig.MAX_CONTRAST - EffectConfig.MIN_CONTRAST)
+                            ).coerceIn(0f, 1f)
+                        val contrastSliderState = remember {
+                            SliderState(value = contrastNorm)
+                        }
+                        LaunchedEffect(contrastNorm) {
+                            if (contrastSliderState.value != contrastNorm) {
+                                contrastSliderState.value = contrastNorm
+                            }
+                        }
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.label_grayscale_intensity,
+                                        (state.effectConfig.clampedIntensity * 100).toInt(),
+                                    ),
+                                    color = Color(0xFFE5EAF0),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Slider(
+                                    state = grayscaleSliderState,
+                                    onValueChange = onGrayscaleChange,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.label_contrast,
+                                        (state.effectConfig.clampedContrast * 100).toInt(),
+                                    ),
+                                    color = Color(0xFFE5EAF0),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Slider(
+                                    state = contrastSliderState,
+                                    onValueChange = { norm ->
+                                        onContrastChange(
+                                            EffectConfig.MIN_CONTRAST +
+                                                norm * (EffectConfig.MAX_CONTRAST - EffectConfig.MIN_CONTRAST),
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
 
                         val mixConfig = state.effectConfig.audioMixConfig
                         val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }

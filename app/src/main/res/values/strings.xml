@@ -28,6 +28,7 @@
     <string name="error_publish_failed">Không phát được track camera hoặc micro.</string>
     <string name="hint_background_stop">Ra nền sẽ dừng thu. Bấm mở lại khi quay về.</string>
     <string name="label_grayscale_intensity">Đen trắng (GPU): %1$d%%</string>
+    <string name="label_contrast">Tương phản (GPU): %1$d%%</string>
     <string name="label_frame_info">Frame: %1$d×%2$d · xoay %3$d° · %4$s</string>
     <string name="overlay_off">Tắt AR</string>
     <string name="overlay_landmarks">Điểm mốc</string>

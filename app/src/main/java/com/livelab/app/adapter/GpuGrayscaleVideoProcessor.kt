@@ -43,6 +43,9 @@ class GpuGrayscaleVideoProcessor(
     private var grayscaleIntensity: Float = 0f
 
     @Volatile
+    private var contrast: Float = EffectConfig.DEFAULT_CONTRAST
+
+    @Volatile
     private var faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES
 
     @Volatile
@@ -73,8 +76,10 @@ class GpuGrayscaleVideoProcessor(
     private var pointShader: GlShader? = null
     private var oesTexMatrixLoc: Int = -1
     private var oesIntensityLoc: Int = -1
+    private var oesContrastLoc: Int = -1
     private var rgbTexMatrixLoc: Int = -1
     private var rgbIntensityLoc: Int = -1
+    private var rgbContrastLoc: Int = -1
     private var pointColorLoc: Int = -1
     private var pointSizeLoc: Int = -1
 
@@ -118,6 +123,7 @@ class GpuGrayscaleVideoProcessor(
 
     override fun applyEffect(config: EffectConfig) {
         grayscaleIntensity = config.clampedIntensity
+        contrast = config.clampedContrast
         faceOverlayMode = config.faceOverlayMode
         syncAnalyzerStates()
     }
@@ -190,10 +196,13 @@ class GpuGrayscaleVideoProcessor(
         }
 
         val intensity = grayscaleIntensity
+        val activeContrast = contrast
         val mode = if (allowDecorativeAi) faceOverlayMode else FaceOverlayMode.OFF
         val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
         val activePose = currentPoseSnapshot(mode)
-        val needsRender = intensity > PASSTHROUGH_EPSILON || activeFace != null || activePose != null
+        val needsColorGrade = intensity > PASSTHROUGH_EPSILON ||
+            kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON
+        val needsRender = needsColorGrade || activeFace != null || activePose != null
         if (!needsRender || buffer !is VideoFrame.TextureBuffer ||
             context == EGL14.EGL_NO_CONTEXT || looper == null || outputFailed
         ) {
@@ -210,7 +219,7 @@ class GpuGrayscaleVideoProcessor(
                 leases, delivery, targetSink, buffer.width, buffer.height,
             ).also { output = it }
             pool.render(frame) {
-                renderGrayscale(buffer, frame.rotation, intensity, activeFace, activePose, mode, faceAlpha)
+                renderGrayscale(buffer, frame.rotation, intensity, activeContrast, activeFace, activePose, mode, faceAlpha)
             }
         } catch (error: RuntimeException) {
             retireOutput()
@@ -293,6 +302,7 @@ class GpuGrayscaleVideoProcessor(
         buffer: VideoFrame.TextureBuffer,
         rotation: Int,
         intensity: Float,
+        activeContrast: Float,
         snapshot: FaceLandmarkSnapshot?,
         poseSnapshot: PoseTrailSnapshot?,
         overlayMode: FaceOverlayMode,
@@ -304,6 +314,7 @@ class GpuGrayscaleVideoProcessor(
         val shader = ensureShader(isOes)
         val texMatrixLoc = if (isOes) oesTexMatrixLoc else rgbTexMatrixLoc
         val intensityLoc = if (isOes) oesIntensityLoc else rgbIntensityLoc
+        val contrastLoc = if (isOes) oesContrastLoc else rgbContrastLoc
         val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(buffer.transformMatrix)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -314,6 +325,7 @@ class GpuGrayscaleVideoProcessor(
         shader.useProgram()
         GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, texMatrix, 0)
         GLES20.glUniform1f(intensityLoc, intensity)
+        GLES20.glUniform1f(contrastLoc, activeContrast)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         val target = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
@@ -702,6 +714,7 @@ class GpuGrayscaleVideoProcessor(
             GLES20.glUniform1i(created.getUniformLocation("uTex"), 0)
             oesTexMatrixLoc = created.getUniformLocation("uTexMatrix")
             oesIntensityLoc = created.getUniformLocation("uIntensity")
+            oesContrastLoc = created.getUniformLocation("uContrast")
             oesShader = created
             return created
         }
@@ -711,6 +724,7 @@ class GpuGrayscaleVideoProcessor(
         GLES20.glUniform1i(created.getUniformLocation("uTex"), 0)
         rgbTexMatrixLoc = created.getUniformLocation("uTexMatrix")
         rgbIntensityLoc = created.getUniformLocation("uIntensity")
+        rgbContrastLoc = created.getUniformLocation("uContrast")
         rgbShader = created
         return created
     }
@@ -830,10 +844,13 @@ class GpuGrayscaleVideoProcessor(
             varying vec2 vTexCoord;
             uniform samplerExternalOES uTex;
             uniform float uIntensity;
+            uniform float uContrast;
             void main() {
                 vec4 c = texture2D(uTex, vTexCoord);
                 float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-                gl_FragColor = vec4(mix(c.rgb, vec3(luma), uIntensity), c.a);
+                vec3 graded = mix(c.rgb, vec3(luma), uIntensity);
+                graded = clamp((graded - 0.5) * uContrast + 0.5, 0.0, 1.0);
+                gl_FragColor = vec4(graded, c.a);
             }
         """
 
@@ -842,10 +859,13 @@ class GpuGrayscaleVideoProcessor(
             varying vec2 vTexCoord;
             uniform sampler2D uTex;
             uniform float uIntensity;
+            uniform float uContrast;
             void main() {
                 vec4 c = texture2D(uTex, vTexCoord);
                 float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-                gl_FragColor = vec4(mix(c.rgb, vec3(luma), uIntensity), c.a);
+                vec3 graded = mix(c.rgb, vec3(luma), uIntensity);
+                graded = clamp((graded - 0.5) * uContrast + 0.5, 0.0, 1.0);
+                gl_FragColor = vec4(graded, c.a);
             }
         """
     }
