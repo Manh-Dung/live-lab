@@ -48,12 +48,20 @@ enum class FaceOverlayMode {
     WRIST_TRAILS,
 }
 
+enum class ColorPreset {
+    NONE,
+    WARM,
+    COOL,
+    VINTAGE,
+}
+
 data class EffectConfig(
     val grayscaleIntensity: Float = 0f,
     val faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES,
     val audioMixConfig: AudioMixConfig = AudioMixConfig(),
     val contrast: Float = DEFAULT_CONTRAST,
     val skinSmoothing: Float = 0f,
+    val colorPreset: ColorPreset = ColorPreset.NONE,
 ) {
     val clampedIntensity: Float
         get() = grayscaleIntensity.coerceIn(0f, 1f)

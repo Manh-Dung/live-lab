@@ -1,5 +1,6 @@
 package com.livelab.app.application
 
+import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.GiftEvent
@@ -282,6 +283,13 @@ class LiveSessionCoordinator(
     fun setSkinSmoothing(intensity: Float) {
         val current = _state.value
         val config = current.effectConfig.copy(skinSmoothing = intensity.coerceIn(0f, 1f))
+        _state.value = current.copy(effectConfig = config)
+        effectControl.applyEffect(config)
+    }
+
+    fun setColorPreset(preset: ColorPreset) {
+        val current = _state.value
+        val config = current.effectConfig.copy(colorPreset = preset)
         _state.value = current.copy(effectConfig = config)
         effectControl.applyEffect(config)
     }

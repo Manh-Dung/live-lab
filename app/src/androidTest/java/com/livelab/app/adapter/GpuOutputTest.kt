@@ -5,6 +5,7 @@ import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import livekit.org.webrtc.EglBase
@@ -226,6 +227,21 @@ class GpuOutputTest {
                     grayscaleIntensity = 0f,
                     faceOverlayMode = FaceOverlayMode.OFF,
                     skinSmoothing = 0.8f,
+                ),
+                "C4_lut_warm" to EffectConfig(
+                    grayscaleIntensity = 0f,
+                    faceOverlayMode = FaceOverlayMode.OFF,
+                    colorPreset = ColorPreset.WARM,
+                ),
+                "C5_lut_cool" to EffectConfig(
+                    grayscaleIntensity = 0f,
+                    faceOverlayMode = FaceOverlayMode.OFF,
+                    colorPreset = ColorPreset.COOL,
+                ),
+                "C6_lut_vintage" to EffectConfig(
+                    grayscaleIntensity = 0f,
+                    faceOverlayMode = FaceOverlayMode.OFF,
+                    colorPreset = ColorPreset.VINTAGE,
                 ),
             )
             repeat(3) { run ->

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.livelab.app.adapter.AndroidSessionAccess
 import com.livelab.app.adapter.LiveKitLiveSession
 import com.livelab.app.application.LiveSessionCoordinator
+import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.PublishProfile
 import com.livelab.app.domain.SessionRole
@@ -95,6 +96,10 @@ class LiveLabViewModel(application: Application) : AndroidViewModel(application)
 
     fun setSkinSmoothing(intensity: Float) {
         coordinator.setSkinSmoothing(intensity)
+    }
+
+    fun setColorPreset(preset: ColorPreset) {
+        coordinator.setColorPreset(preset)
     }
 
     fun setFaceOverlayMode(mode: FaceOverlayMode) {

@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     onGrayscaleChange = viewModel::setGrayscaleIntensity,
                     onContrastChange = viewModel::setContrast,
                     onSkinSmoothingChange = viewModel::setSkinSmoothing,
+                    onColorPresetChange = viewModel::setColorPreset,
                     onFaceOverlayModeChange = viewModel::setFaceOverlayMode,
                     onMicGainChange = viewModel::setMicGain,
                     onMusicGainChange = viewModel::setMusicGain,

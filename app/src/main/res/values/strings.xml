@@ -70,4 +70,8 @@
     <string name="profile_simulcast">Simulcast</string>
     <string name="profile_dynacast">Dynacast</string>
     <string name="profile_adaptive">Adaptive</string>
+    <string name="color_preset_none">Gốc</string>
+    <string name="color_preset_warm">Ấm</string>
+    <string name="color_preset_cool">Lạnh</string>
+    <string name="color_preset_vintage">Vintage</string>
 </resources>

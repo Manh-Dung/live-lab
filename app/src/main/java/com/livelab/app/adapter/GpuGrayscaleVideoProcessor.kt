@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.livelab.app.application.EffectControl
+import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceAnalysisMath
 import com.livelab.app.domain.FaceLandmarkSnapshot
@@ -49,6 +50,9 @@ class GpuGrayscaleVideoProcessor(
     private var skinSmoothing: Float = 0f
 
     @Volatile
+    private var colorPreset: ColorPreset = ColorPreset.NONE
+
+    @Volatile
     private var faceOverlayMode: FaceOverlayMode = FaceOverlayMode.GLASSES
 
     @Volatile
@@ -82,11 +86,13 @@ class GpuGrayscaleVideoProcessor(
     private var oesContrastLoc: Int = -1
     private var oesSkinSmoothLoc: Int = -1
     private var oesTexelSizeLoc: Int = -1
+    private var oesColorPresetLoc: Int = -1
     private var rgbTexMatrixLoc: Int = -1
     private var rgbIntensityLoc: Int = -1
     private var rgbContrastLoc: Int = -1
     private var rgbSkinSmoothLoc: Int = -1
     private var rgbTexelSizeLoc: Int = -1
+    private var rgbColorPresetLoc: Int = -1
     private var pointColorLoc: Int = -1
     private var pointSizeLoc: Int = -1
 
@@ -132,6 +138,7 @@ class GpuGrayscaleVideoProcessor(
         grayscaleIntensity = config.clampedIntensity
         contrast = config.clampedContrast
         skinSmoothing = config.clampedSkinSmoothing
+        colorPreset = config.colorPreset
         faceOverlayMode = config.faceOverlayMode
         syncAnalyzerStates()
     }
@@ -206,12 +213,14 @@ class GpuGrayscaleVideoProcessor(
         val intensity = grayscaleIntensity
         val activeContrast = contrast
         val activeSmooth = skinSmoothing
+        val activePreset = colorPreset
         val mode = if (allowDecorativeAi) faceOverlayMode else FaceOverlayMode.OFF
         val (activeFace, faceAlpha) = currentOverlaySnapshot(mode)
         val activePose = currentPoseSnapshot(mode)
         val needsColorGrade = intensity > PASSTHROUGH_EPSILON ||
             kotlin.math.abs(activeContrast - EffectConfig.DEFAULT_CONTRAST) > PASSTHROUGH_EPSILON ||
-            activeSmooth > PASSTHROUGH_EPSILON
+            activeSmooth > PASSTHROUGH_EPSILON ||
+            activePreset != ColorPreset.NONE
         val needsRender = needsColorGrade || activeFace != null || activePose != null
         if (!needsRender || buffer !is VideoFrame.TextureBuffer ||
             context == EGL14.EGL_NO_CONTEXT || looper == null || outputFailed
@@ -230,7 +239,7 @@ class GpuGrayscaleVideoProcessor(
             ).also { output = it }
             pool.render(frame) {
                 renderGrayscale(
-                    buffer, frame.rotation, intensity, activeContrast, activeSmooth,
+                    buffer, frame.rotation, intensity, activeContrast, activeSmooth, activePreset,
                     activeFace, activePose, mode, faceAlpha,
                 )
             }
@@ -317,6 +326,7 @@ class GpuGrayscaleVideoProcessor(
         intensity: Float,
         activeContrast: Float,
         activeSmooth: Float,
+        activePreset: ColorPreset,
         snapshot: FaceLandmarkSnapshot?,
         poseSnapshot: PoseTrailSnapshot?,
         overlayMode: FaceOverlayMode,
@@ -331,6 +341,7 @@ class GpuGrayscaleVideoProcessor(
         val contrastLoc = if (isOes) oesContrastLoc else rgbContrastLoc
         val skinSmoothLoc = if (isOes) oesSkinSmoothLoc else rgbSkinSmoothLoc
         val texelSizeLoc = if (isOes) oesTexelSizeLoc else rgbTexelSizeLoc
+        val colorPresetLoc = if (isOes) oesColorPresetLoc else rgbColorPresetLoc
         val texMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(buffer.transformMatrix)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -343,6 +354,7 @@ class GpuGrayscaleVideoProcessor(
         GLES20.glUniform1f(intensityLoc, intensity)
         GLES20.glUniform1f(contrastLoc, activeContrast)
         GLES20.glUniform1f(skinSmoothLoc, activeSmooth)
+        GLES20.glUniform1f(colorPresetLoc, activePreset.ordinal.toFloat())
         GLES20.glUniform2f(texelSizeLoc, 1f / width.toFloat(), 1f / height.toFloat())
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -735,6 +747,7 @@ class GpuGrayscaleVideoProcessor(
             oesContrastLoc = created.getUniformLocation("uContrast")
             oesSkinSmoothLoc = created.getUniformLocation("uSkinSmooth")
             oesTexelSizeLoc = created.getUniformLocation("uTexelSize")
+            oesColorPresetLoc = created.getUniformLocation("uColorPreset")
             oesShader = created
             return created
         }
@@ -747,6 +760,7 @@ class GpuGrayscaleVideoProcessor(
         rgbContrastLoc = created.getUniformLocation("uContrast")
         rgbSkinSmoothLoc = created.getUniformLocation("uSkinSmooth")
         rgbTexelSizeLoc = created.getUniformLocation("uTexelSize")
+        rgbColorPresetLoc = created.getUniformLocation("uColorPreset")
         rgbShader = created
         return created
     }
@@ -775,7 +789,7 @@ class GpuGrayscaleVideoProcessor(
         Log.i(
             TAG,
             "Frame ${width}x${height} rot=$rotation type=$bufferType " +
-                "grayscale=$grayscaleIntensity contrast=$contrast smooth=$skinSmoothing",
+                "grayscale=$grayscaleIntensity contrast=$contrast smooth=$skinSmoothing preset=$colorPreset",
         )
         onFrameInfo(
             FrameDebugInfo(
@@ -870,6 +884,7 @@ class GpuGrayscaleVideoProcessor(
             uniform float uContrast;
             uniform float uSkinSmooth;
             uniform vec2 uTexelSize;
+            uniform float uColorPreset;
             void main() {
                 vec4 c = texture2D(uTex, vTexCoord);
                 vec3 base = c.rgb;
@@ -900,6 +915,18 @@ class GpuGrayscaleVideoProcessor(
                 float luma = dot(base, vec3(0.299, 0.587, 0.114));
                 vec3 graded = mix(base, vec3(luma), uIntensity);
                 graded = clamp((graded - 0.5) * uContrast + 0.5, 0.0, 1.0);
+                if (uColorPreset > 0.5 && uColorPreset < 1.5) {
+                    graded = clamp(graded * vec3(1.10, 1.02, 0.88), 0.0, 1.0);
+                } else if (uColorPreset >= 1.5 && uColorPreset < 2.5) {
+                    graded = clamp(graded * vec3(0.88, 1.00, 1.14), 0.0, 1.0);
+                } else if (uColorPreset >= 2.5) {
+                    vec3 sepia = vec3(
+                        dot(graded, vec3(0.393, 0.769, 0.189)),
+                        dot(graded, vec3(0.349, 0.686, 0.168)),
+                        dot(graded, vec3(0.272, 0.534, 0.131))
+                    );
+                    graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
+                }
                 gl_FragColor = vec4(graded, c.a);
             }
         """
@@ -912,6 +939,7 @@ class GpuGrayscaleVideoProcessor(
             uniform float uContrast;
             uniform float uSkinSmooth;
             uniform vec2 uTexelSize;
+            uniform float uColorPreset;
             void main() {
                 vec4 c = texture2D(uTex, vTexCoord);
                 vec3 base = c.rgb;
@@ -942,6 +970,18 @@ class GpuGrayscaleVideoProcessor(
                 float luma = dot(base, vec3(0.299, 0.587, 0.114));
                 vec3 graded = mix(base, vec3(luma), uIntensity);
                 graded = clamp((graded - 0.5) * uContrast + 0.5, 0.0, 1.0);
+                if (uColorPreset > 0.5 && uColorPreset < 1.5) {
+                    graded = clamp(graded * vec3(1.10, 1.02, 0.88), 0.0, 1.0);
+                } else if (uColorPreset >= 1.5 && uColorPreset < 2.5) {
+                    graded = clamp(graded * vec3(0.88, 1.00, 1.14), 0.0, 1.0);
+                } else if (uColorPreset >= 2.5) {
+                    vec3 sepia = vec3(
+                        dot(graded, vec3(0.393, 0.769, 0.189)),
+                        dot(graded, vec3(0.349, 0.686, 0.168)),
+                        dot(graded, vec3(0.272, 0.534, 0.131))
+                    );
+                    graded = clamp(mix(graded, sepia, 0.65) + vec3(0.03, 0.02, 0.0), 0.0, 1.0);
+                }
                 gl_FragColor = vec4(graded, c.a);
             }
         """

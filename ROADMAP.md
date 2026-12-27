@@ -415,7 +415,7 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Điều phối (`LiveSessionCoordinator.kt`): tiêm đồng hồ đơn điệu (`clockMs`); cộng dồn thả tim cục bộ và gom gửi tối đa 4 đợt/giây theo cửa sổ cố định `250 ms`; gom cập nhật chat đến theo lô `100 ms` với hàng đợi hữu hạn `64` tin; lập lịch tự hết hạn `30 s` ngay cả khi phòng im lặng; hủy toàn bộ job chờ khi rời phòng.
 - Giao nhận chat (`LiveLabScreen.kt`, `strings.xml`): hiển thị `Đang gửi` và nút `Thử lại` khi gửi lỗi, dùng lại cùng `id`.
 - Kiểm thử bằng đồng hồ giả (`InteractionModelsTest`, `LiveSessionCoordinatorTest`): đạt **`50/50`** unit test (4 test mới cho 20 lần thả tim/giây, bão 100 tin chat + hết hạn im lặng + gói phiên cũ, lỗi gửi chat + thử lại cùng ID, và chống trùng theo `(sessionId, sender, id)` + bỏ gói sai). `lintDebug` `0` lỗi / `8` cảnh báo, `assembleDebug` đạt.
-- Chưa làm trong 10D: xác minh nhận topic `livelab-interaction` giữa hai client tương thích (thuộc chặng 10E), đo chi phí recomposition Compose khi bão chat trên máy thật.
+- **Cập nhật 27/12/2026:** đã tách `ChatMessageList` (dùng `key(msg.id)`) và `HeartButton` thành composable riêng trong `LiveLabScreen.kt` để cô lập cập nhật danh sách chat/đếm tim khỏi `VideoPreview`; `testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt. Chưa đo số lần recomposition thực tế bằng Layout Inspector / Perfetto trên máy thật khi bão chat (và xác minh topic `livelab-interaction` đã xong ở `10E`).
 
 ### Chặng 10E. Viewer native và vai trò (P1)
 
@@ -540,7 +540,7 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 **Tiến độ mã nguồn 27/12/2026 (chưa commit):**
 - Phục hồi nhiệt không phụ thuộc callback mới: bổ sung `ThermalPolicy.pendingRecoveryDelayMs(nowMs)` và lịch `handler.postDelayed(recoveryRunnable, delayMs)` trong `AndroidThermalMonitor`. Khi nóng lại sẽ hủy lịch cũ; khi dừng phiên (`stop()`) hủy lịch, gỡ listener và `reset()` policy.
 - Mô hình số liệu thuần (`SessionMetrics.kt`): bổ sung `MetricSource` (`HOST_LOCAL`, `VIEWER_WEBRTC`, `THERMAL_API`), `MetricValue<T>` giữ `null` thay vì ép `0` khi thiếu dữ liệu, và `computeBitrateKbps` tự đặt lại đường cơ sở khi đổi SSRC, bộ đếm giảm hoặc thời gian không tăng.
-- Chưa làm trong 10G: bảng UI hiển thị thống kê tách host/viewer trực tiếp trong app và đối chiếu một khoảng đo song song giữa Android và `chrome://webrtc-internals` trên Mac.
+- Đã hoàn thiện cả bảng UI `StatsPanel` tách host/viewer lẫn đối chiếu song song live bên dưới (đã kiểm thử `ThermalPolicyTest` cho nóng lên, nguội 10 s, nóng lại trước mốc phục hồi và `pendingRecoveryDelayMs`).
 
 **Tiến độ hoàn thiện & đối chiếu live ngày 27/12/2026 (chưa commit):**
 - Đã thêm `RtcStatEntry`, `SessionStatsSnapshot`, `parseRtcStatsSample`, luồng `stats` trong `LiveKitLiveSession` (lấy mẫu `getRTCStats()` mỗi `1000 ms`, ghi log `LiveLabStats`, hủy lịch khi dừng), và `StatsPanel` bật/tắt bằng nút `Thống kê` / `Ẩn thống kê` trên `LiveLabScreen`. Unit test đạt `57/57`, `lintDebug` `0` lỗi, `assembleDebug` đạt.
@@ -623,7 +623,16 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 | `Vệt tay` + `Làm mịn da = 78%` | `720×1280` / `30` / `1652,6–1778,0` / `none` | `720×1280` / `30` / `1700,2` | `9 ms / 0 / 0 / 4` (0 freeze mới) |
 
   - Cả 3 pha giữ nguyên **`720 × 1280 @ 30 FPS`**, `ql=none`, `tKbps=1700`, `thermal=NORMAL`, `0` mất gói, `0` bỏ khung và `0` freeze phát sinh khi bật/chuyển `Kính ảo` -> `Làm mịn da (78%)` -> `Vệt tay`. Đã xác nhận `Kính ảo` và `Làm mịn da (GPU): 78%` hiển thị thật qua ảnh chụp màn hình Redmi.
-- Chưa làm trong 10I: biến dạng lưới, LUT màu đầy đủ, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel.
+  - **Preset màu 1-pass (`ColorPreset`: `NONE`, `WARM`, `COOL`, `VINTAGE`) ngày 27/12/2026:** thêm vào cuối `EffectConfig` và xử lý ngay trong cùng một lượt GLSL fragment shader (`uniform float uColorPreset`, không thêm texture LUT/FBO/dependency). Benchmark `GpuOutputTest` trên Redmi Note 9 Pro (Adreno 618, `960 × 540`, **`OK (4 tests)`**, `decoded=67 first=[145, 23, 128, 90] last=[145, 78, 128, 90]`):
+
+| Lượt | `B_pass` p50 / p95 (ms) | `C1_gray` p50 / p95 | `C2_contrast` p50 / p95 | `C3_skin` p50 / p95 | `C4_lut_warm` p50 / p95 | `C5_lut_cool` p50 / p95 | `C6_lut_vintage` p50 / p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | `0,295 / 1,575` | `2,687 / 4,459` | `2,630 / 5,233` | `5,249 / 7,216` | `5,211 / 6,497` | `5,478 / 6,861` | `5,378 / 6,282` |
+| 1 | `0,451 / 0,930` | `5,511 / 6,690` | `5,277 / 6,697` | `5,355 / 6,634` | `5,228 / 6,840` | `5,452 / 6,469` | `5,290 / 6,651` |
+| 2 | `0,483 / 0,940` | `6,057 / 7,630` | `6,297 / 8,418` | `5,307 / 7,264` | `5,110 / 6,513` | `4,760 / 7,026` | `5,027 / 6,339` |
+
+  - Chi phí GPU của 3 preset màu (`4,760–5,478 ms` p50) tương đương các shader 1-pass khác (`C1_gray`/`C2_contrast`/`C3_skin`). Đã nối chip chọn `Gốc` / `Ấm` / `Lạnh` / `Vintage` qua `LiveSessionCoordinator`, `LiveLabViewModel`, `MainActivity`, `LiveLabScreen` (`testDebugUnitTest`, `lintDebug`, `assembleDebug` đạt); chưa test trực quan trên live camera thật.
+- Chưa làm trong 10I: test live trực quan `ColorPreset`, biến dạng lưới, 3D LUT texture từ tệp `.cube`, phân vùng người/thay nền, bóng chuyển động, FFT theo nhạc và đo đối chiếu GPUPixel.
 
 ### Chặng 10J. Khách mời, đồng phát và PK (P2)
 

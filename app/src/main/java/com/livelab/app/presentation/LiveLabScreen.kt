@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.livelab.app.R
 import com.livelab.app.domain.CameraFacing
+import com.livelab.app.domain.ColorPreset
 import com.livelab.app.domain.EffectConfig
 import com.livelab.app.domain.FaceOverlayMode
 import com.livelab.app.domain.MessageDelivery
@@ -48,6 +50,7 @@ import com.livelab.app.domain.MetricSource
 import com.livelab.app.domain.MetricValue
 import com.livelab.app.domain.PublishCodec
 import com.livelab.app.domain.PublishProfile
+import com.livelab.app.domain.RoomInteraction
 import com.livelab.app.domain.SessionError
 import com.livelab.app.domain.SessionPhase
 import com.livelab.app.domain.SessionRole
@@ -77,6 +80,7 @@ fun LiveLabScreen(
     onGrayscaleChange: (Float) -> Unit,
     onContrastChange: (Float) -> Unit,
     onSkinSmoothingChange: (Float) -> Unit,
+    onColorPresetChange: (ColorPreset) -> Unit,
     onFaceOverlayModeChange: (FaceOverlayMode) -> Unit,
     onMicGainChange: (Float) -> Unit,
     onMusicGainChange: (Float) -> Unit,
@@ -472,6 +476,11 @@ fun LiveLabScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
+                        ColorPresetChips(
+                            selected = state.effectConfig.colorPreset,
+                            onSelect = onColorPresetChange,
+                        )
+
                         val mixConfig = state.effectConfig.audioMixConfig
                         val micSliderState = remember { SliderState(value = mixConfig.clampedMicGain) }
                         val musicSliderState = remember { SliderState(value = mixConfig.clampedMusicGain) }
@@ -529,32 +538,10 @@ fun LiveLabScreen(
                         )
                     }
 
-                    state.interactionState.messages.forEach { msg ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${msg.sender}: ${msg.text}",
-                                color = Color(0xFFE5EAF0),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (msg.delivery == MessageDelivery.FAILED) {
-                                TextButton(onClick = { onSendChat(msg.text, msg.id) }) {
-                                    Text(stringResource(R.string.action_retry_chat))
-                                }
-                            } else if (msg.delivery == MessageDelivery.SENDING) {
-                                Text(
-                                    text = stringResource(R.string.status_chat_sending),
-                                    color = Color(0xFFB8C0CC),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
-                    }
+                    ChatMessageList(
+                        messages = state.interactionState.messages,
+                        onRetry = { text, id -> onSendChat(text, id) },
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -578,9 +565,10 @@ fun LiveLabScreen(
                         ) {
                             Text(stringResource(R.string.action_send_chat))
                         }
-                        OutlinedButton(onClick = onSendHeart) {
-                            Text(stringResource(R.string.action_send_heart, state.interactionState.heartCount))
-                        }
+                        HeartButton(
+                            heartCount = state.interactionState.heartCount,
+                            onClick = onSendHeart,
+                        )
                     }
                     if (state.isInRoom) {
                         val totalPk = state.pkState.scoresByTarget.values.sum()
@@ -603,6 +591,78 @@ fun LiveLabScreen(
                 Spacer(modifier = Modifier.height(2.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun ColorPresetChips(
+    selected: ColorPreset,
+    onSelect: (ColorPreset) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val options = listOf(
+            ColorPreset.NONE to R.string.color_preset_none,
+            ColorPreset.WARM to R.string.color_preset_warm,
+            ColorPreset.COOL to R.string.color_preset_cool,
+            ColorPreset.VINTAGE to R.string.color_preset_vintage,
+        )
+        options.forEach { (preset, labelRes) ->
+            FilterChip(
+                selected = selected == preset,
+                onClick = { onSelect(preset) },
+                label = { Text(stringResource(labelRes)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatMessageList(
+    messages: List<RoomInteraction>,
+    onRetry: (String, String) -> Unit,
+) {
+    messages.forEach { msg ->
+        key(msg.id) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${msg.sender}: ${msg.text}",
+                    color = Color(0xFFE5EAF0),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (msg.delivery == MessageDelivery.FAILED) {
+                    TextButton(onClick = { onRetry(msg.text, msg.id) }) {
+                        Text(stringResource(R.string.action_retry_chat))
+                    }
+                } else if (msg.delivery == MessageDelivery.SENDING) {
+                    Text(
+                        text = stringResource(R.string.status_chat_sending),
+                        color = Color(0xFFB8C0CC),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeartButton(
+    heartCount: Int,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(onClick = onClick) {
+        Text(stringResource(R.string.action_send_heart, heartCount))
     }
 }
 
