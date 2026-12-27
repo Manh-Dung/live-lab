@@ -719,7 +719,15 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Phòng kín LiveKit Cloud, Redmi Note 9 Pro làm host VP8, tắt micro. Hai tiến trình LiveKit Python 1.4.0 trên Mac làm khách và viewer. Khách phát khung màu tổng hợp 360 × 640 ở 20 FPS. Gói Build trước thử dùng 209/5.000 phút, 2/50 GB, 0 USD.
 - Chủ động buộc dừng tiến trình khách trên Mac để mô phỏng việc khách biến mất đột ngột. Viewer nhận sự kiện rời phòng và gỡ track sau 21,54 giây. Trong 10 giây giữ phòng chỉ còn host và viewer, viewer giải mã 100 khung hình của host. Khi khách vào lại cùng danh tính, viewer nhận track khách mới và vẫn giữ nguyên track host. Cả lượt giải mã 673 khung của host, khoảng cách lớn nhất giữa hai khung quan sát được là 201 ms. Viewer có đúng hai track video khi khách quay lại. Redmi tiếp tục hiện Đang phát và ô khách hiển thị đúng màu mới.
 - Hai lần gửi cùng quà 5 điểm ở lần vào đầu cho tổng 5 điểm. Sau khi khách quay lại, gửi lại quà cũ và gửi thêm một quà mới 10 điểm cho tổng 15 điểm.
-- Phép thử xác nhận khách khởi động lại tiến trình rồi vào phòng với cùng danh tính. Viewer chạy SDK trên Mac. Chưa thử SDK tự nối lại khi mạng của khách chập chờn hoặc bố cục viewer native trong cùng kịch bản. Đã tắt Development Token Server sau lượt thử.
+- Phép thử xác nhận khách khởi động lại tiến trình rồi vào phòng với cùng danh tính. Viewer chạy SDK trên Mac. Chưa thử bố cục viewer native trong cùng kịch bản. Đã tắt Development Token Server sau lượt thử.
+- **Kiểm chứng SDK khách tự kết nối lại khi cắt mạng riêng (28/12/2026, bản release `49867c1`):**
+  - Host: Redmi Note 9 Pro (`192.168.0.109:38655`, `PID 15975`, VP8 `OMX.qcom.video.encoder.vp8`, `720×1280 @ 9–10 FPS`, `1618–1918 kbps`, `rtt=61–68 ms`, `thermal=NORMAL`, `lost=8`). Không có sự kiện `RECONNECTING` nào phía host (`LiveLab10C` trống), không crash (`exit-info` chỉ có stop thủ công lúc `23:58:24`).
+  - Guest: Android 16 giả lập `emulator-5588` (`LiveLabGuest10J`, `PID 7351`, VP8 `libvpx`, `720×1280 @ 11–12 FPS`, `366–392 kbps`, `lost=0`, `rtt=74–78 ms`, tắt AR do `emu64a` gặp `SIGILL` `ILL_ILLOPC` trên luồng `drishti/7266` lúc `00:06:39.858` — lỗi CPU giả lập, không xảy ra trên Redmi Note 9 Pro / Xiaomi 13T thật).
+  - Cả **3/3 lượt cắt mạng (8 s, 15 s, 25 s)** tự kết nối lại sạch trên cùng `PID 7351`, giữ `mic_muted=true`:
+    - Lượt 1 (`8 s`): `00:08:06.684 RECONNECTING` -> `00:08:08.962 RECONNECTED_START` -> `00:08:09.164 RECONNECTED_LIVE` (**`2,48 s`**, reconcile `202 ms`).
+    - Lượt 2 (`15 s`): `00:08:28.767 RECONNECTING` -> `00:08:36.197 RECONNECTED_START` -> `00:08:36.399 RECONNECTED_LIVE` (**`7,63 s`**, reconcile `202 ms`).
+    - Lượt 3 (`25 s`): `00:08:57.627 RECONNECTING` -> `00:09:17.749 RECONNECTED_START` -> `00:09:17.951 RECONNECTED_LIVE` (**`20,32 s`**, reconcile `202 ms`).
+  - Giới hạn ghi nhận: phiên Codex dừng trước khi lưu JSON stdout từ viewer Mac cho lượt `25 s` (lượt `8 s` và `15 s` viewer đã nhận lại hình sau `~6,4 s`). Đã xác nhận `Development token server` **`Off`**, dừng app trên cả 2 thiết bị, tắt `emulator-5588` và xóa `/tmp/livelab-guest-avd.jVAJa9`.
 
 ## Chặng 11. Nghiên cứu nâng cao tùy chọn
 
