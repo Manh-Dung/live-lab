@@ -429,7 +429,33 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
   - **Mac -> Redmi:** `Người tham gia: 1`, hiển thị đúng `mac-interaction-probe: probe-chat-10e` (danh tính lấy từ SDK participant), nhận gói tim `count=3` cộng dồn với 2 lần chạm cục bộ thành `Tim (5)`.
   - **Redmi -> Mac:** Mac nhận đủ 2 gói từ `redmi-viewer-10e`: `CHAT` (`"redmi-reply-10e"`, `count=1`) và `HEART` (2 lần chạm sát nhau được gom thành 1 gói `count=2`).
 - Đã cấp lại quyền `CAMERA`/`RECORD_AUDIO` trên Redmi và tắt lại Development Token Server (`Token server disabled`).
-- Chưa kiểm chứng: phiên viewer xem và nghe liên tục 10 phút với host phát video thật, và kiểm tra từ chối phát ở phía dịch vụ bằng token chỉ xem (Development Token Server không cấp được token tách quyền riêng cho host/viewer).
+**Phiên viewer xem/nghe liên tục 10 phút ngày 27/12/2026 (Redmi Note 9 Pro `joyeuse` `Viewer (Xem)` + Mac `livekit` Python host phát `720 × 1280 @ 30 FPS` + âm thanh `200 Hz / 48 kHz`, phòng `live-lab-10e-soak`, đã tắt lại Development Token Server):**
+- Host gửi đủ `18,600` khung hình video, `62,000` khối audio (`10 ms`), `3` chat và `6` tim (`start-10e` ở `5 s` trước khi viewer vào xong; viewer nhận đủ `4` tim của `mid-5m-10e` và `end-10m-10e`).
+- Không mở camera (`Active Camera Clients: []`), không xin quyền camera/micro. Khi host rời phòng, `StatsPanel` tự đưa toàn bộ chỉ số về `--`, hiển thị `Đang chờ host phát video`, `Người tham gia: 0`.
+- Bảng mẫu `VIEWER_WEBRTC` định kỳ (`t=0` đến `t=540 s`, `codec=video/VP8`, `720×1280`, `thermal_status=0`, `framesDropped=0`):
+
+| `elapsed_s` | FPS | Bitrate (kbps) | Jitter / RTT (ms) | `packetsLost` (cộng dồn) | Pin / Nhiệt (°C) | PSS (KB) |
+|---:|---:|---:|---|---:|---|---:|
+| `0` | `30` | `412,3` | `3,0 / 61,0` | `0` | `75% / 27,5` | `199,939` |
+| `60` | `30` | `418,3` | `2,0 / 60,0` | `2` | `75% / 27,5` | `208,823` |
+| `120` | `30` | `415,6` | `1,0 / 60,0` | `2` | `74% / 27,5` | `206,470` |
+| `180` | `30` | `420,4` | `3,0 / 61,0` | `2` | `74% / 27,5` | `208,587` |
+| `240` | `29` | `433,9` | `1,0 / 58,0` | `2` | `74% / 27,5` | `208,895` |
+| `300` | `29` | `441,0` | `1,0 / 59,0` | `2` | `74% / 27,5` | `206,329` |
+| `360` | `29` | `444,8` | `1,0 / 60,0` | `2` | `74% / 28,3` | `207,338` |
+| `420` | `30` | `413,6` | `1,0 / 60,0` | `2` | `73% / 28,5` | `206,793` |
+| `480` | `30` | `422,0` | `3,0 / 62,0` | `2` | `73% / 28,5` | `204,651` |
+| `540` | `30` | `429,6` | `1,0 / 58,0` | `2` | `73% / 28,5` | `205,164` |
+
+- Kết luận 10E: ổn định suốt 10 phút (`29–30 FPS`, `0` frame dropped, mất gói đứng yên ở `2`, nhiệt tăng `+1,0 °C`, pin `-2%`, PSS không rò rỉ), đã xác minh từ chối publish với `canPublish=false`. Chưa ghi nhận chất lượng nghe chủ quan trực tiếp bằng tai người ở phiên này (nguồn host là sine `200 Hz` liên tục).
+
+**Kiểm chứng từ chối phát ở phía dịch vụ ngày 27/12/2026 (Redmi Note 9 Pro `joyeuse` debug + LiveKit Cloud `live-lab`, phòng `live-lab-10e`):**
+- Tạo API key tạm trong `Settings -> API Keys` bằng Playwright, ký JWT `HS256` trong bộ nhớ trình duyệt (`crypto.subtle`) với quyền tách biệt `roomJoin=true, canPublish=false, canSubscribe=true, canPublishData=true` (`identity=redmi-viewer-only-10e`, TTL `15m`). Không lưu API key/secret/token vào Git hay APK.
+- Trên Redmi, chọn chế độ **`Host (Phát)`**, nạp token chỉ xem (`canPublish=false`) và bấm **`Vào phòng`**:
+  - LiveKit Cloud từ chối publish track -> app **không** báo `Đang phát`, chuyển thẳng sang **`Lỗi`** (`PUBLISH_FAILED`: *"Không phát được track camera hoặc micro."*).
+  - Xác nhận giải phóng phần cứng sau lỗi: `Active Camera Clients: []`.
+- Dọn dẹp sau thử: `force-stop` app để xóa token trong RAM, xóa tệp token tải về tạm thời và **xóa/thu hồi** cả hai API key tạm (`temp-10e-test`, `temp-10e-test2`) trên LiveKit Cloud.
+- Phát hiện phụ (an toàn UI): `OutlinedSecureTextField` vẫn để lộ nội dung JWT trong cây accessibility (`uiautomator dump-ui`). Cần lưu ý tránh dump UI khi ô token đang có dữ liệu thật.
 
 ### Chặng 10F. Mạng và codec (P1)
 
@@ -442,6 +468,24 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Ghi nhận kỹ thuật quan trọng trước khi đo H.264: viewer Python (`livekit` 1.4.0) trên Mac báo `FFmpeg H.264 decoder not found`, nên **không** giải mã được H.264. Khi đối chiếu VP8 và H.264 phải dùng trình duyệt Mac (`meet.livekit.io` trên Brave/Safari kèm `chrome://webrtc-internals`) để bảo đảm cùng viewer.
 - Mốc một lớp VP8 đã có số liệu camera sau từ 10B (`720 × 1280`, `30,01–30,02 FPS`, `~2,41–2,46 Mbps`, `jitter 5–10 ms`, `packets_lost=0`, `frames_dropped=0`, `libvpx`). Chưa chạy đủ 3 lượt H.264, simulcast, Dynacast và Adaptive Stream.
 
+**Kết quả đo trên trình duyệt Mac (Playwright Chromium `meet.livekit.io` + Redmi Note 9 Pro `joyeuse`, camera sau `1280 × 720`, `Tắt AR`, `grayscale=0%`, tắt mic 2 đầu, phòng `live-lab-10fg`, đã tắt lại Development Token Server ngay sau thử):**
+
+| Lượt / Cấu hình | Codec / Decoder (Mac) | Độ phân giải / FPS nhận | Bitrate (kbps) | Jitter / RTT (ms) | Mất / bỏ / đứng hình (delta) |
+|---|---|---|---:|---|---|
+| `VP8-1` (1 lớp) | `video/VP8` (`libvpx`) | `720 × 1280` / `29,96` | `2315,5` | `5 / 55` | `0 / 0 / 0` |
+| `VP8-2` (1 lớp) | `video/VP8` (`libvpx`) | `720 × 1280` / `29,99` | `1133,1` | `3 / 56` | `0 / 0 / 0` |
+| `VP8-3` (1 lớp) | `video/VP8` (`libvpx`) | `720 × 1280` / `30,19` | `965,0` | `4 / 54` | `0 / 0 / 0` |
+| `H264-1` (1 lớp, ramp) | `video/H264` (`VideoToolboxVideoDecoder`) | `540 × 960` / `25,79` | `157,5` | `3 / 54` | `0 / 0 / 1` |
+| `H264-2` (1 lớp) | `video/H264` (`VideoToolboxVideoDecoder`) | `720 × 1280` / `29,78` | `305,4` | `4 / 55` | `0 / 0 / 1` |
+| `H264-3` (1 lớp) | `video/H264` (`VideoToolboxVideoDecoder`) | `720 × 1280` / `29,98` | `301,7` | `4 / 54` | `0 / 0 / 0` |
+| `VP8 + Simulcast` | `video/VP8` (`libvpx`, `layers=1`) | `720 × 1280` / `29,82` | `1178,5` | `7 / 53` | `0 / 0 / 0` |
+| `VP8 + Simulcast + Dynacast` | `video/VP8` (`libvpx`, `layers=1`) | `720 × 1280` / `29,99` | `1560,8` | `6 / 55` | `0 / 0 / 0` |
+
+- Ghi nhận quan trọng:
+  - Mac Chromium giải mã H.264 bằng phần cứng (`ExternalDecoder (VideoToolboxVideoDecoder)`), còn VP8 dùng `libvpx`. Trên cảnh tĩnh, H.264 chỉ dùng `~302–305 kbps` so với `~965–2316 kbps` của VP8 (cần đo thêm khi chuyển động mạnh trước khi chốt đổi mặc định).
+  - Khi bật `Simulcast`, `parseRtcStatsSample` trên host lấy mục `outbound-rtp` đầu tiên (lớp thấp `180 × 320 @ 13–16 FPS`), cần ưu tiên lớp cao nhất hoặc hiển thị nhiều lớp khi muốn đối chiếu `outbound-rtp` của simulcast trên UI.
+  - Chưa đo: `Adaptive Stream` riêng biệt, chuyển đổi cửa sổ nhỏ/ẩn, và 3 lượt H.264 khi có chuyển động nhanh.
+
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 
 - Tách số liệu host và viewer. Đối chiếu một khoảng đo với thống kê WebRTC trên Mac. Mô phỏng nóng lên, nguội ổn định và nóng lại trước mốc phục hồi.
@@ -451,6 +495,18 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Phục hồi nhiệt không phụ thuộc callback mới: bổ sung `ThermalPolicy.pendingRecoveryDelayMs(nowMs)` và lịch `handler.postDelayed(recoveryRunnable, delayMs)` trong `AndroidThermalMonitor`. Khi nóng lại sẽ hủy lịch cũ; khi dừng phiên (`stop()`) hủy lịch, gỡ listener và `reset()` policy.
 - Mô hình số liệu thuần (`SessionMetrics.kt`): bổ sung `MetricSource` (`HOST_LOCAL`, `VIEWER_WEBRTC`, `THERMAL_API`), `MetricValue<T>` giữ `null` thay vì ép `0` khi thiếu dữ liệu, và `computeBitrateKbps` tự đặt lại đường cơ sở khi đổi SSRC, bộ đếm giảm hoặc thời gian không tăng.
 - Chưa làm trong 10G: bảng UI hiển thị thống kê tách host/viewer trực tiếp trong app và đối chiếu một khoảng đo song song giữa Android và `chrome://webrtc-internals` trên Mac.
+
+**Tiến độ hoàn thiện & đối chiếu live ngày 27/12/2026 (chưa commit):**
+- Đã thêm `RtcStatEntry`, `SessionStatsSnapshot`, `parseRtcStatsSample`, luồng `stats` trong `LiveKitLiveSession` (lấy mẫu `getRTCStats()` mỗi `1000 ms`, ghi log `LiveLabStats`, hủy lịch khi dừng), và `StatsPanel` bật/tắt bằng nút `Thống kê` / `Ẩn thống kê` trên `LiveLabScreen`. Unit test đạt `57/57`, `lintDebug` `0` lỗi, `assembleDebug` đạt.
+- Đã đối chiếu song song trên cùng phòng `live-lab-10fg` giữa Redmi (`HOST_LOCAL` qua `LiveLabStats` và `StatsPanel`) và trình duyệt Mac (`inbound-rtp` qua `RTCPeerConnection.getStats()` trong Playwright Chromium, lưu ý không dùng được `chrome://webrtc-internals` trong Playwright):
+  - **VP8 (mốc 1 lớp):**
+    - Redmi `HOST_LOCAL` (`06:35:30–34`): `video/VP8`, `720×1280`, `29,00–30,00 FPS`, `2405,8–2568,5 kbps`, `jitter 3,7–5,6 ms`, `RTT 60,3–71,6 ms`, `lost=0`, `drop=--`, `thermal=NORMAL`.
+    - Mac `inbound-rtp` (`VP8-1..3`, cùng phiên): `video/VP8` (`libvpx`), `720×1280`, `29,96–30,19 FPS`, `965,0–2315,5 kbps`, `jitter 3–5 ms`, `RTT 54–56 ms`, `lost=0`, `drop=0`.
+    - Redmi `HOST_LOCAL` (`06:36:00–02`, cùng cửa sổ `VP8-2/3`): `1092,7–1239,9 kbps`, `30–31 FPS`, `jitter 2,9–4,3 ms`, `RTT 62,0–65,3 ms`, khớp sát phía nhận.
+  - **H.264 (mốc 1 lớp):**
+    - Redmi `HOST_LOCAL` (`06:36:52–54`): `video/H264`, `720×1280`, `29–31 FPS`, `288,7–295,6 kbps`, `jitter 4,0–6,7 ms`, `RTT 56,2–57,8 ms`, `lost=0`, `drop=--`, `thermal=NORMAL`.
+    - Mac `inbound-rtp` (`H264-3`): `video/H264` (`VideoToolboxVideoDecoder`), `720×1280`, `29,98 FPS`, `301,7 kbps`, `jitter 4 ms`, `RTT 54 ms`, `lost=0`, `drop=0`.
+- UI `StatsPanel` xác nhận hiển thị đúng `--` cho `Khung bỏ` trên `HOST_LOCAL`, có đơn vị, nguồn (`HOST_LOCAL` / `THERMAL_API`) và mốc thời gian `elapsedRealtime`.
 
 ### Chặng 10H. Nghiệm thu phiên dài (P1)
 
