@@ -214,9 +214,23 @@ class GpuOutputTest {
     fun comparePassthroughAndShader() {
         open()
         try {
+            val modes = listOf(
+                "B_pass" to EffectConfig(grayscaleIntensity = 0f, faceOverlayMode = FaceOverlayMode.OFF),
+                "C1_gray" to EffectConfig(grayscaleIntensity = 1f, faceOverlayMode = FaceOverlayMode.OFF),
+                "C2_contrast" to EffectConfig(
+                    grayscaleIntensity = 0f,
+                    faceOverlayMode = FaceOverlayMode.OFF,
+                    contrast = 1.35f,
+                ),
+                "C3_skin" to EffectConfig(
+                    grayscaleIntensity = 0f,
+                    faceOverlayMode = FaceOverlayMode.OFF,
+                    skinSmoothing = 0.8f,
+                ),
+            )
             repeat(3) { run ->
-                for (intensity in listOf(0f, 1f)) {
-                    processor.applyEffect(EffectConfig(intensity, FaceOverlayMode.OFF))
+                for ((label, cfg) in modes) {
+                    processor.applyEffect(cfg)
                     val times = LongArray(40)
                     repeat(48) { n ->
                         val start = System.nanoTime()
@@ -227,7 +241,11 @@ class GpuOutputTest {
                         giveBack(frame)
                     }
                     times.sort()
-                    Log.i("LiveLabBench", "run=$run gray=$intensity us p50=${times[19]} p95=${times[37]}")
+                    Log.i("LiveLabBench", "run=$run mode=$label us p50=${times[19]} p95=${times[37]}")
+                    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100)
+                    while (processor.leases.inUse > 0 && System.nanoTime() < deadline) {
+                        Thread.sleep(2)
+                    }
                     assertEquals(0, processor.leases.inUse)
                 }
             }
