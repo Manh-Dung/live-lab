@@ -76,6 +76,8 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Development Token Server: đã tắt lại sau mỗi buổi thử (`Token server disabled`). Không lưu secret hay token vào Git/APK.
 - Chưa chạy: phiên giữ live liên tục 10 phút.
 
+**Nhánh iOS của chặng 1.** Trên iPhone 16 Pro Simulator iOS 27.0, host SwiftUI phát tín hiệu thử qua LiveKit Cloud. Mac nhận đúng một track hình và một track tiếng trong 5/5 vòng, rồi còn 0 track khi host rời phòng. Đã kiểm tra Home khi xem trước và các nhánh nối lại bằng API debug của LiveKit. Chờ iPhone thật để nghiệm thu camera và micro 10 phút, 5 vòng vào/rời với nguồn thật, mở trang quyền của Live Lab và thử gián đoạn mạng thực tế. Xem [kết quả và kế hoạch kiểm thử iOS](ios/README.md#nghiệm-thu-theo-roadmap).
+
 ## Chặng 2. Đo đường truyền khi chưa có hiệu ứng
 
 **Học** FPS, thời gian khung hình, bitrate, codec, độ trễ, mất gói, jitter và sự khác nhau giữa FPS giao diện với FPS video.

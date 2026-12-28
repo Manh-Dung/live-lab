@@ -1,0 +1,26 @@
+import Foundation
+
+enum TransportStatus: Equatable {
+    case live(audioMuted: Bool)
+    case reconnecting
+    case disconnected
+    case missingTracks
+}
+
+@MainActor
+protocol SessionAccess {
+    func request(_ permission: MediaPermission) async -> Bool
+    func has(_ permission: MediaPermission) -> Bool
+}
+
+@MainActor
+protocol LiveSession: AnyObject {
+    var onStatus: ((UUID, TransportStatus) -> Void)? { get set }
+
+    func startPreview(id: UUID, facing: CameraFacing, source: SessionSource) async throws
+    func connectAndPublish(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus
+    func switchCamera(id: UUID, facing: CameraFacing) async throws
+    func setAudioMuted(id: UUID, muted: Bool) async throws
+    func interrupt(id: UUID) async
+    func close(id: UUID) async
+}

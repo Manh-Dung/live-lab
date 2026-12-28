@@ -344,6 +344,8 @@ Miền nghiệp vụ giữ luật chuyển trạng thái, nguồn bắt buộc t
 
 **Reconnect.** Để SDK nối lại trong cùng phiên, không tạo phòng thứ hai. Khi phục hồi, đối chiếu danh sách publication, nguồn, trạng thái mute và subscription với cấu hình hiện hành. Chỉ bổ sung nguồn thiếu khi được phép. Nếu bị từ chối quyền hoặc token hết hạn và không thể phục hồi, kết thúc có lý do, yêu cầu thông tin hợp lệ mới. Không lặp vô hạn hoặc tái sử dụng token của phòng khác.
 
+Trên iOS với LiveKit Swift 2.21.0, callback theo chế độ reconnect báo cả nối nhanh khi `Room.connectionState` vẫn là `connected`. Sau nối lại toàn bộ, adapter chờ tối đa 2 giây để xác nhận đúng một publication mới cho camera và micro. SDK phát lại bất đồng bộ và có thể bỏ track đang mute. Nếu thiếu track sau thời hạn, đóng phiên và chờ người dùng chủ động phát lại. Đã xác nhận các nhánh này với nguồn tổng hợp trên simulator qua Cloud.
+
 **Kiểm thử.** Adapter giả tạm dừng ở từng bước lấy token, connect, publish video và publish audio. Chèn dừng, thu hồi quyền hoặc mở phiên kế tiếp rồi trả kết quả trễ. Đếm số lần mở, thu hồi và giải phóng. Trên máy thật xác nhận camera, micro và track từ máy xem. Tách lỗi khi đang kết nối khỏi lỗi khi đang nối lại.
 
 ### 14.2. Pool đầu ra và đồng bộ GPU (10B)

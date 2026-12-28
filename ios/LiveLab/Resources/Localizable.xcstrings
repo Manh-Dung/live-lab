@@ -1,0 +1,366 @@
+{
+  "sourceLanguage": "vi",
+  "strings": {
+    "Live Lab": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Lab"
+          }
+        }
+      }
+    },
+    "action.mute": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt micro"
+          }
+        }
+      }
+    },
+    "action.muteTest": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt tiếng bíp"
+          }
+        }
+      }
+    },
+    "action.openSettings": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở Cài đặt"
+          }
+        }
+      }
+    },
+    "action.preview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở camera xem trước"
+          }
+        }
+      }
+    },
+    "action.publish": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bắt đầu phát"
+          }
+        }
+      }
+    },
+    "action.stop": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng"
+          }
+        }
+      }
+    },
+    "action.switchCamera": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đổi camera"
+          }
+        }
+      }
+    },
+    "action.testPreview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở tín hiệu thử"
+          }
+        }
+      }
+    },
+    "action.unmute": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật micro"
+          }
+        }
+      }
+    },
+    "action.unmuteTest": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật tiếng bíp"
+          }
+        }
+      }
+    },
+    "camera.preview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hình xem trước từ camera"
+          }
+        }
+      }
+    },
+    "credentials.server": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL máy chủ LiveKit (wss://)"
+          }
+        }
+      }
+    },
+    "credentials.token": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token vào phòng"
+          }
+        }
+      }
+    },
+    "failure.cameraPermission": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho phép Live Lab dùng camera trong Cài đặt, rồi mở lại chế độ xem trước."
+          }
+        }
+      }
+    },
+    "failure.cameraSwitch": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không đổi được camera. Hãy mở lại chế độ xem trước."
+          }
+        }
+      }
+    },
+    "failure.connection": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không vào được phòng. Kiểm tra mạng, URL và token."
+          }
+        }
+      }
+    },
+    "failure.connectionLost": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã mất kết nối với phòng. Hãy mở lại chế độ xem trước để thử lại."
+          }
+        }
+      }
+    },
+    "failure.interrupted": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên đã dừng do ứng dụng ra nền hoặc âm thanh bị gián đoạn."
+          }
+        }
+      }
+    },
+    "failure.invalidServerURL": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập URL LiveKit bắt đầu bằng wss://."
+          }
+        }
+      }
+    },
+    "failure.microphoneControl": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không đổi được trạng thái micro. Hãy bắt đầu phiên mới."
+          }
+        }
+      }
+    },
+    "failure.microphonePermission": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho phép Live Lab dùng micro trong Cài đặt để phát tiếng."
+          }
+        }
+      }
+    },
+    "failure.missingToken": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập token dành cho người phát."
+          }
+        }
+      }
+    },
+    "failure.preview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không mở được camera trên thiết bị này."
+          }
+        }
+      }
+    },
+    "failure.publish": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không phát được đủ camera và micro. Kiểm tra quyền phát của token."
+          }
+        }
+      }
+    },
+    "failure.testPreview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tạo được hình chuyển động để thử."
+          }
+        }
+      }
+    },
+    "failure.testPublish": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không phát được đủ hình và tiếng thử. Kiểm tra quyền phát của token."
+          }
+        }
+      }
+    },
+    "phase.connecting": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kết nối và bật nguồn phát"
+          }
+        }
+      }
+    },
+    "phase.idle": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẵn sàng"
+          }
+        }
+      }
+    },
+    "phase.live": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang phát trực tiếp"
+          }
+        }
+      }
+    },
+    "phase.preparing": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang mở camera"
+          }
+        }
+      }
+    },
+    "phase.preview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang xem trước trên máy"
+          }
+        }
+      }
+    },
+    "phase.reconnecting": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang nối lại với phòng"
+          }
+        }
+      }
+    },
+    "phase.stopping": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang dừng"
+          }
+        }
+      }
+    },
+    "test.preview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hình chuyển động xem trước"
+          }
+        }
+      }
+    },
+    "test.source": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tín hiệu thử từ simulator"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

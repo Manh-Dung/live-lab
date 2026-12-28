@@ -1,0 +1,82 @@
+import Foundation
+
+enum SessionPhase: Equatable {
+    case idle
+    case preparing
+    case preview
+    case connecting
+    case live
+    case reconnecting
+    case stopping
+}
+
+enum CameraFacing: Equatable {
+    case front
+    case back
+
+    var opposite: Self { self == .front ? .back : .front }
+}
+
+enum SessionSource: Equatable {
+    case device
+    case simulatorTest
+}
+
+enum MediaPermission {
+    case camera
+    case microphone
+}
+
+enum SessionFailure: Error, Equatable {
+    case invalidServerURL
+    case missingToken
+    case cameraPermission
+    case microphonePermission
+    case preview
+    case connection
+    case publish
+    case connectionLost
+    case cameraSwitch
+    case microphoneControl
+    case interrupted
+}
+
+struct SessionCredentials {
+    let serverURL: URL
+    let token: String
+
+    init(serverURL: String, token: String) throws {
+        let address = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: address),
+              components.scheme?.lowercased() == "wss",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              let url = components.url
+        else {
+            throw SessionFailure.invalidServerURL
+        }
+
+        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { throw SessionFailure.missingToken }
+        self.serverURL = url
+        self.token = token
+    }
+}
+
+struct LiveSessionState: Equatable {
+    var phase: SessionPhase = .idle
+    var facing: CameraFacing = .front
+    var source: SessionSource = .device
+    var audioMuted = false
+    var controlInProgress = false
+    var failure: SessionFailure?
+
+    var canSwitchCamera: Bool {
+        source == .device && !controlInProgress && (phase == .preview || phase == .live)
+    }
+
+    var canToggleAudio: Bool {
+        !controlInProgress && phase == .live
+    }
+}

@@ -1,0 +1,26 @@
+{
+  "sourceLanguage": "vi",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Lab dùng camera để xem trước và phát video khi bạn chọn phát."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Lab dùng micro để truyền tiếng khi bạn chọn phát."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

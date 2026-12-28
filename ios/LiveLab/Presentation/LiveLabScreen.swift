@@ -1,0 +1,199 @@
+import SwiftUI
+import UIKit
+
+struct LiveLabScreen<Preview: View>: View {
+    let model: LiveLabViewModel
+    @ViewBuilder let preview: () -> Preview
+    @Environment(\.openURL) private var openURL
+    @State private var serverURL = ""
+    @State private var token = ""
+    @FocusState private var editingCredentials: Bool
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    status
+                    if model.state.source == .simulatorTest, model.state.phase != .idle {
+                        Text("test.source")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    previewPanel
+                    if let failure = model.state.failure {
+                        Text(failure.message(for: model.state.source))
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                        if failure == .cameraPermission || failure == .microphonePermission {
+                            Button("action.openSettings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    openURL(url)
+                                }
+                            }
+                        }
+                    }
+                    controls
+                }
+                .padding()
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Live Lab")
+        }
+        .onChange(of: model.state.phase) { _, phase in
+            if phase == .stopping {
+                token = ""
+                editingCredentials = false
+            }
+        }
+    }
+
+    private var status: some View {
+        Label(
+            model.state.phase.title,
+            systemImage: model.state.phase == .live ? "dot.radiowaves.left.and.right" : "video"
+        )
+        .font(.headline)
+        .foregroundStyle(model.state.phase == .live ? Color.red : Color.primary)
+    }
+
+    private var previewPanel: some View {
+        Color.black
+            .aspectRatio(3 / 4.0, contentMode: .fit)
+            .overlay {
+                preview()
+                if model.state.phase == .idle || model.state.phase == .preparing {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            .clipShape(.rect(cornerRadius: 16))
+            .accessibilityLabel(Text(model.state.source == .simulatorTest ? "test.preview" : "camera.preview"))
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        switch model.state.phase {
+        case .idle:
+#if targetEnvironment(simulator)
+            primaryButton("action.testPreview", action: model.startTestPreview)
+            Button("action.preview", action: model.startPreview)
+#else
+            primaryButton("action.preview", action: model.startPreview)
+#endif
+        case .preparing, .connecting, .reconnecting:
+            ProgressView()
+                .accessibilityLabel(Text(model.state.phase.title))
+            stopButton
+        case .preview:
+            TextField("credentials.server", text: $serverURL)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($editingCredentials)
+                .textFieldStyle(.roundedBorder)
+            SecureField("credentials.token", text: $token)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($editingCredentials)
+                .textFieldStyle(.roundedBorder)
+            primaryButton("action.publish") {
+                if model.publish(serverURL: serverURL, token: token) {
+                    editingCredentials = false
+                    token = ""
+                }
+            }
+            .disabled(model.state.controlInProgress)
+            if model.state.source == .device { switchCameraButton }
+            stopButton
+        case .live:
+            HStack {
+                if model.state.source == .device {
+                    switchCameraButton
+                    Spacer()
+                }
+                Button(
+                    audioAction,
+                    systemImage: audioIcon,
+                    action: model.toggleAudio
+                )
+                .disabled(!model.state.canToggleAudio)
+            }
+            stopButton
+        case .stopping:
+            ProgressView()
+                .accessibilityLabel(Text("phase.stopping"))
+        }
+    }
+
+    private var audioAction: LocalizedStringKey {
+        if model.state.source == .simulatorTest {
+            return model.state.audioMuted ? "action.unmuteTest" : "action.muteTest"
+        }
+        return model.state.audioMuted ? "action.unmute" : "action.mute"
+    }
+
+    private var audioIcon: String {
+        if model.state.source == .simulatorTest {
+            return model.state.audioMuted ? "speaker.slash" : "speaker.wave.2"
+        }
+        return model.state.audioMuted ? "mic.slash" : "mic"
+    }
+
+    private var switchCameraButton: some View {
+        Button("action.switchCamera", systemImage: "arrow.triangle.2.circlepath.camera", action: model.switchCamera)
+            .disabled(!model.state.canSwitchCamera)
+    }
+
+    private var stopButton: some View {
+        Button("action.stop", role: .destructive) {
+            token = ""
+            model.stop()
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+    }
+}
+
+private extension SessionPhase {
+    var title: LocalizedStringKey {
+        switch self {
+        case .idle: "phase.idle"
+        case .preparing: "phase.preparing"
+        case .preview: "phase.preview"
+        case .connecting: "phase.connecting"
+        case .live: "phase.live"
+        case .reconnecting: "phase.reconnecting"
+        case .stopping: "phase.stopping"
+        }
+    }
+}
+
+private extension SessionFailure {
+    func message(for source: SessionSource) -> LocalizedStringKey {
+        switch self {
+        case .invalidServerURL: "failure.invalidServerURL"
+        case .missingToken: "failure.missingToken"
+        case .cameraPermission: "failure.cameraPermission"
+        case .microphonePermission: "failure.microphonePermission"
+        case .preview: source == .simulatorTest ? "failure.testPreview" : "failure.preview"
+        case .connection: "failure.connection"
+        case .publish: source == .simulatorTest ? "failure.testPublish" : "failure.publish"
+        case .connectionLost: "failure.connectionLost"
+        case .cameraSwitch: "failure.cameraSwitch"
+        case .microphoneControl: "failure.microphoneControl"
+        case .interrupted: "failure.interrupted"
+        }
+    }
+}

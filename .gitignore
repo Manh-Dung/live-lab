@@ -22,6 +22,7 @@ captures/
 .idea/
 *.iml
 .DS_Store
+xcuserdata/
 
 # Tooling artifacts
 .playwright-mcp/

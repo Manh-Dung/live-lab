@@ -1,0 +1,294 @@
+import Foundation
+import Testing
+@testable import LiveLab
+
+@MainActor
+struct LiveSessionCoordinatorTests {
+    private let access = Access()
+    private let transport = Transport()
+    private let coordinator: LiveSessionCoordinator
+
+    init() {
+        coordinator = LiveSessionCoordinator(access: access, session: transport)
+    }
+
+    @Test func previewUsesOnlyCameraUntilPublish() async throws {
+        coordinator.startPreview()
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .preview }
+        #expect(access.requests == [.camera])
+        #expect(transport.previewIDs.count == 1)
+        #expect(transport.publishIDs.isEmpty)
+
+        #expect(!coordinator.publish(serverURL: "ws://example.test", token: "host"))
+        #expect(coordinator.state.failure == .invalidServerURL)
+        #expect(coordinator.publish(serverURL: "wss://example.test", token: "host"))
+        try await waitUntil { coordinator.state.phase == .live }
+        #expect(access.requests == [.camera, .microphone])
+        #expect(transport.publishIDs == transport.previewIDs)
+        #expect(coordinator.state.failure == nil)
+    }
+
+    @Test func deniedMicrophoneStopsPreviewWithoutConnecting() async throws {
+        access.microphoneGranted = false
+        try await startPublishing()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.failure == .microphonePermission)
+        #expect(transport.publishIDs.isEmpty)
+        #expect(transport.interruptedIDs == transport.previewIDs)
+        #expect(transport.closedIDs == transport.previewIDs)
+    }
+
+    @Test func deniedCameraDoesNotOpenPreviewAndCanRetryAfterGrant() async throws {
+        access.cameraGranted = false
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.failure == .cameraPermission)
+        #expect(transport.previewIDs.isEmpty)
+        #expect(transport.publishIDs.isEmpty)
+
+        access.cameraGranted = true
+        coordinator.checkPermissions()
+        #expect(coordinator.state.phase == .idle)
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .preview }
+        #expect(transport.previewIDs.count == 1)
+    }
+
+    @Test(arguments: [MediaPermission.camera, .microphone])
+    func latePermissionGrantAfterStopDoesNotStartCapture(_ permission: MediaPermission) async throws {
+        access.pausedPermission = permission
+        defer { access.finishRequest() }
+        switch permission {
+        case .camera:
+            access.cameraGranted = false
+            coordinator.startPreview()
+        case .microphone:
+            access.microphoneGranted = false
+            try await startPublishing()
+        }
+        try await waitUntil { access.pendingRequest != nil }
+        coordinator.checkPermissions()
+        #expect(coordinator.state.phase == (permission == .camera ? .preparing : .connecting))
+        coordinator.stop()
+        try await waitUntil { transport.interruptedIDs.count == 1 }
+        access.cameraGranted = true
+        access.microphoneGranted = true
+        access.finishRequest()
+
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(transport.previewIDs.count == (permission == .camera ? 0 : 1))
+        #expect(transport.publishIDs.isEmpty)
+        #expect(transport.closedIDs == transport.interruptedIDs)
+    }
+
+    @Test(arguments: [MediaPermission.camera, .microphone])
+    func permissionRevokedDuringPublishStopsTheAttempt(_ permission: MediaPermission) async throws {
+        transport.suspendPublish = true
+        defer { transport.finishPublish() }
+        try await startPublishing()
+        try await waitUntil { transport.pendingPublish != nil }
+        switch permission {
+        case .camera: access.cameraGranted = false
+        case .microphone: access.microphoneGranted = false
+        }
+
+        coordinator.checkPermissions()
+        #expect(coordinator.state.phase == .stopping)
+        try await waitUntil { transport.interruptedIDs == transport.publishIDs }
+        transport.finishPublish()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.failure == (permission == .camera ? .cameraPermission : .microphonePermission))
+        #expect(transport.closedIDs == transport.publishIDs)
+    }
+
+    @Test func publicationFailureCleansUpTheAttempt() async throws {
+        transport.publishStatus = .missingTracks
+        try await startPublishing()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.failure == .publish)
+        #expect(transport.interruptedIDs == transport.publishIDs)
+        #expect(transport.closedIDs == transport.publishIDs)
+    }
+
+    @Test func stopInterruptsInFlightPublishAndIgnoresLateEvents() async throws {
+        transport.suspendPublish = true
+        try await startPublishing()
+        try await waitUntil { transport.pendingPublish != nil }
+        let oldID = try #require(transport.publishIDs.last)
+        #expect(coordinator.state.phase == .connecting)
+
+        coordinator.stop()
+        coordinator.stop()
+        try await waitUntil { transport.interruptedIDs == [oldID] }
+        #expect(coordinator.state.phase == .stopping)
+        #expect(transport.closedIDs.isEmpty)
+        coordinator.startPreview()
+        transport.finishPublish()
+
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(transport.closedIDs == [oldID])
+        #expect(transport.previewIDs == [oldID])
+        try await startPublishing()
+        try await waitUntil { coordinator.state.phase == .live }
+        transport.onStatus?(oldID, .disconnected)
+        #expect(coordinator.state.phase == .live)
+    }
+
+    @Test func reconnectRestoresMuteAndEndsIfRequiredTracksAreMissing() async throws {
+        try await startPublishing()
+        try await waitUntil { coordinator.state.phase == .live }
+        let id = try #require(transport.publishIDs.last)
+        coordinator.toggleAudio()
+        try await waitUntil { coordinator.state.audioMuted && !coordinator.state.controlInProgress }
+        #expect(transport.muteCommands == [true])
+
+        transport.onStatus?(id, .reconnecting)
+        #expect(coordinator.state.phase == .reconnecting)
+        #expect(!coordinator.state.canToggleAudio)
+        transport.onStatus?(id, .live(audioMuted: true))
+        #expect(coordinator.state.phase == .live)
+        #expect(coordinator.state.audioMuted)
+
+        transport.onStatus?(id, .missingTracks)
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.failure == .publish)
+        #expect(transport.closedIDs == [id])
+    }
+
+    @Test func stopDuringReconnectIgnoresRecoveredTracks() async throws {
+        try await startPublishing()
+        try await waitUntil { coordinator.state.phase == .live }
+        let id = try #require(transport.publishIDs.last)
+        transport.onStatus?(id, .reconnecting)
+        coordinator.stop()
+        transport.onStatus?(id, .live(audioMuted: false))
+
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(transport.closedIDs == [id])
+        #expect(coordinator.state.failure == nil)
+    }
+
+    @Test func switchingBeforeAndAfterPublishReusesTheSession() async throws {
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .preview }
+        coordinator.switchCamera()
+        try await waitUntil { coordinator.state.facing == .back && !coordinator.state.controlInProgress }
+        try #require(coordinator.publish(serverURL: "wss://example.test", token: "host"))
+        try await waitUntil { coordinator.state.phase == .live }
+        coordinator.switchCamera()
+        try await waitUntil { coordinator.state.facing == .front && !coordinator.state.controlInProgress }
+
+        let id = try #require(transport.previewIDs.first)
+        #expect(transport.publishIDs == [id])
+        #expect(transport.cameraChanges.map(\.id) == [id, id])
+        #expect(transport.cameraChanges.map(\.facing) == [.back, .front])
+    }
+
+    @Test func interruptionStopsCaptureAndRequiresExplicitRestart() async throws {
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .preview }
+        coordinator.interrupt()
+        try await waitUntil { coordinator.state.phase == .idle }
+        coordinator.checkPermissions()
+        #expect(coordinator.state.phase == .idle)
+        #expect(coordinator.state.failure == .interrupted)
+        #expect(transport.closedIDs == transport.previewIDs)
+    }
+
+    @Test func simulatorSignalUsesSameSessionWithoutMediaPermissions() async throws {
+        access.cameraGranted = false
+        access.microphoneGranted = false
+        coordinator.startPreview(source: .simulatorTest)
+        try await waitUntil { coordinator.state.phase == .preview }
+        #expect(transport.previewSources == [.simulatorTest])
+        #expect(!coordinator.state.canSwitchCamera)
+        #expect(coordinator.publish(serverURL: "wss://example.test", token: "host"))
+        try await waitUntil { coordinator.state.phase == .live }
+        coordinator.checkPermissions()
+        #expect(coordinator.state.phase == .live)
+        #expect(access.requests.isEmpty)
+        coordinator.stop()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(transport.closedIDs == transport.previewIDs)
+    }
+
+    private func startPublishing() async throws {
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .preview }
+        #expect(coordinator.publish(serverURL: "wss://example.test", token: "host"))
+    }
+
+    private final class Access: SessionAccess {
+        var requests: [MediaPermission] = []
+        var cameraGranted = true
+        var microphoneGranted = true
+        var pausedPermission: MediaPermission?
+        var pendingRequest: CheckedContinuation<Void, Never>?
+
+        func request(_ permission: MediaPermission) async -> Bool {
+            requests.append(permission)
+            if pausedPermission == permission {
+                await withCheckedContinuation { pendingRequest = $0 }
+            }
+            return has(permission)
+        }
+
+        func finishRequest() {
+            pendingRequest?.resume()
+            pendingRequest = nil
+        }
+
+        func has(_ permission: MediaPermission) -> Bool {
+            permission == .camera ? cameraGranted : microphoneGranted
+        }
+    }
+
+    private final class Transport: LiveSession {
+        var onStatus: ((UUID, TransportStatus) -> Void)?
+        var previewIDs: [UUID] = []
+        var previewSources: [SessionSource] = []
+        var publishIDs: [UUID] = []
+        var interruptedIDs: [UUID] = []
+        var closedIDs: [UUID] = []
+        var muteCommands: [Bool] = []
+        var cameraChanges: [(id: UUID, facing: CameraFacing)] = []
+        var publishStatus: TransportStatus = .live(audioMuted: false)
+        var suspendPublish = false
+        var pendingPublish: CheckedContinuation<Void, Never>?
+
+        func startPreview(id: UUID, facing: CameraFacing, source: SessionSource) async throws {
+            previewIDs.append(id)
+            previewSources.append(source)
+        }
+
+        func connectAndPublish(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus {
+            publishIDs.append(id)
+            if suspendPublish {
+                await withCheckedContinuation { pendingPublish = $0 }
+            }
+            return publishStatus
+        }
+
+        func finishPublish() {
+            suspendPublish = false
+            pendingPublish?.resume()
+            pendingPublish = nil
+        }
+
+        func switchCamera(id: UUID, facing: CameraFacing) async throws { cameraChanges.append((id, facing)) }
+        func setAudioMuted(id: UUID, muted: Bool) async throws { muteCommands.append(muted) }
+        func interrupt(id: UUID) async { interruptedIDs.append(id) }
+        func close(id: UUID) async { closedIDs.append(id) }
+    }
+}
+
+@MainActor
+func waitUntil(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: .seconds(2))
+    while !condition(), clock.now < deadline {
+        try await clock.sleep(for: .milliseconds(5))
+    }
+    try #require(condition(), "Timed out waiting for the session", sourceLocation: sourceLocation)
+}
