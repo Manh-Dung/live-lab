@@ -16,6 +16,7 @@
 		E2F3A4B5C6D708192A3B4C65 /* ThermalPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A3B4C5D6E708192A3B4C66 /* ThermalPolicy.swift */; };
 		A3B4C5D6E7F8091A2B3C4D71 /* RustMotionFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3C4D5E6F7A8091A2B3C4D72 /* RustMotionFilter.swift */; };
 		C3D4E5F6A7B8091A2B3C4D73 /* RustMotionFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3E4F5A6B7C8091A2B3C4D74 /* RustMotionFilterTests.swift */; };
+		A4B5C6D7E8F9012B3C4D5E81 /* MediaCostBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C5D6E7F8A9012B3C4D5E82 /* MediaCostBenchmarkTests.swift */; };
 		E3F4A5B6C7D8091A2B3C4D75 /* MotionCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F3A4B5C6D7E8091A2B3C4D76 /* MotionCore.xcframework */; };
 		36D726DB1A9F97F648C0DC23 /* LiveLabViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E685EF137A78D5DDDCFEABCE /* LiveLabViewModel.swift */; };
 		36E73DADAA7BDF39786F9B6C /* LiveKitLiveSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 421A6F28E38582C64343ABFD /* LiveKitLiveSessionTests.swift */; };
@@ -66,6 +67,7 @@
 		F2A3B4C5D6E708192A3B4C66 /* ThermalPolicy.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThermalPolicy.swift; sourceTree = "<group>"; };
 		B3C4D5E6F7A8091A2B3C4D72 /* RustMotionFilter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RustMotionFilter.swift; sourceTree = "<group>"; };
 		D3E4F5A6B7C8091A2B3C4D74 /* RustMotionFilterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RustMotionFilterTests.swift; sourceTree = "<group>"; };
+		B4C5D6E7F8A9012B3C4D5E82 /* MediaCostBenchmarkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaCostBenchmarkTests.swift; sourceTree = "<group>"; };
 		F3A4B5C6D7E8091A2B3C4D76 /* MotionCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MotionCore.xcframework; path = Frameworks/MotionCore.xcframework; sourceTree = "<group>"; };
 		B582611E956152F07688F6CD /* InfoPlist.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		BC9D04E6CC0EE06F2937EC67 /* LiveKitPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveKitPreview.swift; sourceTree = "<group>"; };
@@ -113,6 +115,7 @@
 			children = (
 				421A6F28E38582C64343ABFD /* LiveKitLiveSessionTests.swift */,
 				D3E4F5A6B7C8091A2B3C4D74 /* RustMotionFilterTests.swift */,
+				B4C5D6E7F8A9012B3C4D5E82 /* MediaCostBenchmarkTests.swift */,
 			);
 			name = Adapters;
 			path = Adapters;
@@ -389,6 +392,7 @@
 				91EFA8DA558AA130018914E3 /* SessionCredentialsTests.swift in Sources */,
 				36E73DADAA7BDF39786F9B6C /* LiveKitLiveSessionTests.swift in Sources */,
 				C3D4E5F6A7B8091A2B3C4D73 /* RustMotionFilterTests.swift in Sources */,
+				A4B5C6D7E8F9012B3C4D5E81 /* MediaCostBenchmarkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

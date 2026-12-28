@@ -143,7 +143,8 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 
 **Nhánh iOS Chặng 3 (`e82232a`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
 - Thêm `GrayscaleVideoProcessor` (`CIContext` + `CIColorControls` + `CVPixelBufferPool` tương thích IOSurface/Metal; `0%` passthrough không sao chép). Gắn trước bộ mã hóa qua `LiveKitLiveSession`.
-- Đạt `21/21` kiểm thử `LiveLabTests` trên simulator và đã cài bản Release chạy trên iPhone 11. Chưa đo tách riêng chi phí GPU giữa `0%` và `100%` trên iPhone.
+- Đạt `21/21` kiểm thử `LiveLabTests` trên simulator và đã cài bản Release chạy trên iPhone 11.
+- **Đo tách chi phí trên iPhone 11 thật (`MediaCostBenchmarkTests`, `-O`, `720×1280` `32BGRA`, `10` warmup + `60` mẫu, ngày 29/12/2026):** `0%` passthrough **`p50 = 0,000 ms` / `p95 = 0,000 ms`** (zero-copy); `100%` grayscale Core Image **`p50 = 1,544 ms` / `p95 = 2,041 ms` / `avg = 1,707 ms`**.
 
 ## Chặng 4. Rust thực hiện một tác vụ có thể đo
 
@@ -199,7 +200,10 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 **Nhánh iOS Chặng 5 (`e2fd594`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
 - Dùng Apple Vision có sẵn (`VNDetectFaceLandmarksRequest`, `0 MB` model ngoài, không rủi ro giấy phép). `FaceOverlayAnalyzer` chạy hàng đợi riêng `com.livelab.face-ai`, thu nhỏ ảnh `≤ 256 px` sang `CGImage` độc lập, hủy theo `generation`, giữ `150 ms` và mờ dần `350 ms` khi mất mặt.
 - Vẽ điểm mốc và kính ảo nghiêng trong `GrayscaleVideoProcessor` trước encoder với picker `Tắt AR` / `Điểm mốc` / `Kính ảo`.
-- Đạt `23/23` kiểm thử `LiveLabTests` và người dùng đã xác nhận trực quan trên iPhone 11. Chưa đo tách riêng thời gian suy luận Vision so với thời gian render Core Image.
+- Đạt `23/23` kiểm thử `LiveLabTests` và người dùng đã xác nhận trực quan trên iPhone 11.
+- **Đo tách chi phí trên iPhone 11 thật (`MediaCostBenchmarkTests`, `-O`, `720×1280 -> 144×256`, `5` warmup + `30` mẫu, ngày 29/12/2026):**
+  - Core Image downscale + `createCGImage`: **`p50 = 0,521 ms` / `p95 = 0,838 ms`**.
+  - Vision `VNDetectFaceLandmarksRequest`: **`p50 = 6,431 ms` / `p95 = 8,142 ms`** *(ảnh tổng hợp không có mặt nên chỉ đo bước dò mặt `VNFaceDetectorRevision2`, chưa cộng thêm bước khớp điểm mốc khi có mặt thật)*.
 
 ## Chặng 6. Hiệu ứng nhảy toàn thân
 
@@ -571,7 +575,9 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 **Nhánh iOS Chặng 10E (`f3eb795`, iPhone 11, iOS 18.5, ngày 29/12/2026).**
 - Thêm `SessionRole` (`host` / `viewer`), `participantCount`, `hostConnected`; mở rộng `LiveKitPreview` nhận `track: (any VideoTrack)?`; triển khai `connectAsViewer` (`autoSubscribe: true`, không xin quyền camera/micro).
 - Sửa lỗi chữ ký delegate của LiveKit Swift `2.21.0`: `room(_:participant:didSubscribeTrack publication:)` / `didUnsubscribeTrack publication:` dùng 3 tham số thay vì 4 tham số, đồng thời đồng bộ `subscribedVideo` trong `emitParticipants`.
-- Kiểm chứng live trên iPhone 11 (`live-lab-ios-10e2-086988`) với Mac publisher: hiển thị đúng **`Host đang phát`**, **`Người tham gia: 1`**, **`mac-host: mac-host-live-10e`**, tim **`4`**, không hiện hộp thoại xin quyền. Đạt `33/33` kiểm thử `LiveLabTests`. Chưa chạy bài xem liên tục 10 phút trên iOS.
+- Kiểm chứng live trên iPhone 11 (`live-lab-ios-10e2-086988`) với Mac publisher: hiển thị đúng **`Host đang phát`**, **`Người tham gia: 1`**, **`mac-host: mac-host-live-10e`**, tim **`4`**, không hiện hộp thoại xin quyền. Đạt `33/33` kiểm thử `LiveLabTests`.
+- **Kiểm chứng từ chối `canPublish=false` phía dịch vụ trên iPhone 11 (ngày 29/12/2026, `live-lab-ios-10e-deny`):** tạo API key tạm trên LiveKit Cloud, ký JWT `HS256` (`canPublish=false, canSubscribe=true, canPublishData=true`) trong bộ nhớ trình duyệt, nạp vào chế độ `Host (Phát)`. LiveKit Cloud từ chối publish; app **không** báo `Đang phát trực tiếp`, dừng camera và quay về `Sẵn sàng` với lỗi đúng phân loại: **`"Không phát được đủ camera và micro. Kiểm tra quyền phát của token."`** (`SessionFailure.publish`). Đã xóa token tạm, xóa clipboard và thu hồi API key tạm sau khi thử.
+- Chưa chạy bài xem liên tục 10 phút chế độ Viewer trên iOS.
 
 ### Chặng 10F. Mạng và codec (P1)
 
@@ -645,7 +651,8 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Kiểm thử trực tiếp trên iPhone 11 (`live-lab-ios-10f-test`, đã tắt `Development token server` ngay sau khi thử):
   - UI ở trạng thái `Sẵn sàng` (`Host (Phát)`): chọn `H.264`, bật cả 3 toggle `Simulcast`, `Dynacast`, `Adaptive Stream` -> ẩn khi chuyển `Viewer (Xem)` hoặc khi `Đang xem trước` / `Đang phát trực tiếp`, giữ nguyên sau khi quay lại `Host (Phát)` hoặc bấm `Dừng`.
   - Mac observer nhận track `TR_VCG6ZdACh25p9g`: **`simulcasted: true`**, codec thực nhận **`video/H264`**, tăng từ `180×320` lên **`720×1280`**, `frames: 12 -> 68 -> 129 -> 189` (~`30 FPS`), `dropped=0`, `lost=0`, `freezes=0`.
-  - Chưa đo đối chiếu riêng lượt `VP8` hoặc hạ băng thông/đổi lớp Simulcast trên iOS.
+  - **Đối chiếu lượt `VP8` riêng (1 lớp, `live-lab-ios-10f-vp8`, track `TR_VCvZREQDNA2psM`, ngày 29/12/2026):** **`simulcasted: false`**, codec thực nhận **`video/VP8`**, giữ thẳng **`720×1280`** ngay từ khung đầu, **`29,95–29,97 FPS`**, bitrate **`1632,6–1721,4 kbps`**, jitter **`1,0–4,0 ms`**, `dropped=0`, `lost=0`, `freezes=0`.
+  - Chưa đo hạ băng thông/đổi lớp Simulcast theo tải mạng trên iOS.
 
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 
