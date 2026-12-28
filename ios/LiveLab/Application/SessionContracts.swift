@@ -28,6 +28,7 @@ protocol LiveSession: AnyObject {
     func setGrayscaleIntensity(_ value: Double)
     func setFaceOverlayMode(_ mode: FaceOverlayMode)
     func setAudioMix(micGain: Double, musicGain: Double)
+    func setPublishProfile(_ profile: PublishProfile)
     func sendInteraction(id: UUID, data: Data, reliable: Bool) async throws
     func interrupt(id: UUID) async
     func close(id: UUID) async

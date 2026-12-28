@@ -27,6 +27,18 @@ enum SessionRole: String, CaseIterable, Equatable {
     case viewer
 }
 
+enum PublishCodec: String, CaseIterable, Equatable {
+    case vp8
+    case h264
+}
+
+struct PublishProfile: Equatable {
+    var codec: PublishCodec = .vp8
+    var simulcast = false
+    var dynacast = false
+    var adaptiveStream = false
+}
+
 enum FaceOverlayMode: String, CaseIterable, Equatable {
     case off
     case landmarks
@@ -89,6 +101,7 @@ struct LiveSessionState: Equatable {
     var musicGain: Double = 0.0
     var participantCount: Int = 0
     var hostConnected: Bool = false
+    var publishProfile = PublishProfile()
     var controlInProgress = false
     var failure: SessionFailure?
 

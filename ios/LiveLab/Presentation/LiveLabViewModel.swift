@@ -25,6 +25,7 @@ final class LiveLabViewModel {
     }
 
     func setRole(_ role: SessionRole) { coordinator.setRole(role) }
+    func setPublishProfile(_ profile: PublishProfile) { coordinator.setPublishProfile(profile) }
     func startPreview() { coordinator.startPreview() }
 #if targetEnvironment(simulator)
     func startTestPreview() { coordinator.startPreview(source: .simulatorTest) }

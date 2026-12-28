@@ -110,6 +110,7 @@ struct LiveLabScreen<Preview: View>: View {
                     }
                 }
             } else {
+                publishProfileControls
 #if targetEnvironment(simulator)
                 primaryButton("action.testPreview", action: model.startTestPreview)
                 Button("action.preview", action: model.startPreview)
@@ -300,6 +301,54 @@ struct LiveLabScreen<Preview: View>: View {
                     }
                 }
             }
+        }
+    }
+
+    private var publishProfileControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(
+                "profile.codec",
+                selection: Binding(
+                    get: { model.state.publishProfile.codec },
+                    set: { codec in
+                        var next = model.state.publishProfile
+                        next.codec = codec
+                        model.setPublishProfile(next)
+                    }
+                )
+            ) {
+                Text(verbatim: "VP8").tag(PublishCodec.vp8)
+                Text(verbatim: "H.264").tag(PublishCodec.h264)
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Toggle("Simulcast", isOn: Binding(
+                    get: { model.state.publishProfile.simulcast },
+                    set: { on in
+                        var next = model.state.publishProfile
+                        next.simulcast = on
+                        model.setPublishProfile(next)
+                    }
+                ))
+                Toggle("Dynacast", isOn: Binding(
+                    get: { model.state.publishProfile.dynacast },
+                    set: { on in
+                        var next = model.state.publishProfile
+                        next.dynacast = on
+                        model.setPublishProfile(next)
+                    }
+                ))
+            }
+            .font(.caption)
+            Toggle("Adaptive Stream", isOn: Binding(
+                get: { model.state.publishProfile.adaptiveStream },
+                set: { on in
+                    var next = model.state.publishProfile
+                    next.adaptiveStream = on
+                    model.setPublishProfile(next)
+                }
+            ))
+            .font(.caption)
         }
     }
 

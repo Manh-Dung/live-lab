@@ -72,6 +72,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
     private let videoProcessor = GrayscaleVideoProcessor()
     private let audioMixer = AudioMixerProcessor()
     private let thermalPolicy = ThermalPolicy()
+    private var publishProfile = PublishProfile()
     private var attempt: Attempt?
     var onStatus: ((UUID, TransportStatus) -> Void)?
     var onInteractionData: ((UUID, Data, String) -> Void)?
@@ -127,7 +128,11 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
     func connectAndPublish(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus {
         let attempt = try activeAttempt(id)
         guard let camera = attempt.camera else { throw SessionFailure.preview }
-        let room = Room(delegate: self)
+        let roomOptions = RoomOptions(
+            adaptiveStream: publishProfile.adaptiveStream,
+            dynacast: publishProfile.dynacast
+        )
+        let room = Room(delegate: self, roomOptions: roomOptions)
         attempt.room = room
         do {
             try await roomOperations.connect(room, credentials)
@@ -136,10 +141,11 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
         }
         try checkActive(attempt)
 
+        let preferredCodec: VideoCodec = publishProfile.codec == .h264 ? .h264 : .vp8
         let options = VideoPublishOptions(
             encoding: VideoEncoding(maxBitrate: 1_700_000, maxFps: 30),
-            simulcast: false,
-            preferredCodec: .vp8
+            simulcast: publishProfile.simulcast,
+            preferredCodec: preferredCodec
         )
         try await roomOperations.publishVideo(room, camera, options)
         try checkActive(attempt)
@@ -184,7 +190,11 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
         let attempt = Attempt(id: id)
         attempt.isViewer = true
         self.attempt = attempt
-        let room = Room(delegate: self)
+        let roomOptions = RoomOptions(
+            adaptiveStream: publishProfile.adaptiveStream,
+            dynacast: publishProfile.dynacast
+        )
+        let room = Room(delegate: self, roomOptions: roomOptions)
         attempt.room = room
         do {
             try await roomOperations.connectViewer(room, credentials)
@@ -228,6 +238,10 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
 
     func setAudioMix(micGain: Double, musicGain: Double) {
         audioMixer.setMix(micGain: micGain, musicGain: musicGain)
+    }
+
+    func setPublishProfile(_ profile: PublishProfile) {
+        publishProfile = profile
     }
 
     func sendInteraction(id: UUID, data: Data, reliable: Bool) async throws {

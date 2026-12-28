@@ -50,12 +50,18 @@ final class LiveSessionCoordinator {
         state.failure = nil
     }
 
+    func setPublishProfile(_ profile: PublishProfile) {
+        guard state.phase == .idle else { return }
+        state.publishProfile = profile
+        session.setPublishProfile(profile)
+    }
+
     func startPreview(source: SessionSource = .device) {
         guard state.phase == .idle, state.role == .host else { return }
         let id = UUID()
         let facing = state.facing
         sessionID = id
-        state = LiveSessionState(phase: .preparing, role: .host, facing: facing, source: source)
+        state = LiveSessionState(phase: .preparing, role: .host, facing: facing, source: source, publishProfile: state.publishProfile)
         perform(id: id, fallback: .preview) {
             if source == .device {
                 let granted = await self.access.request(.camera)
@@ -110,7 +116,7 @@ final class LiveSessionCoordinator {
 
         let id = UUID()
         sessionID = id
-        state = LiveSessionState(phase: .connecting, role: .viewer, facing: state.facing, source: .device)
+        state = LiveSessionState(phase: .connecting, role: .viewer, facing: state.facing, source: .device, publishProfile: state.publishProfile)
         perform(id: id, fallback: .connection) {
             let status = try await self.session.connectAsViewer(id: id, credentials: credentials)
             try self.checkActive(id)
@@ -374,7 +380,7 @@ final class LiveSessionCoordinator {
             await session.interrupt(id: id)
             await pending?.value
             await session.close(id: id)
-            state = LiveSessionState(role: state.role, facing: state.facing, source: state.source, failure: failure)
+            state = LiveSessionState(role: state.role, facing: state.facing, source: state.source, publishProfile: state.publishProfile, failure: failure)
         }
     }
 }

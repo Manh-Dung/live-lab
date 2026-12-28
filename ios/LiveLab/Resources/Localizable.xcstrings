@@ -501,6 +501,16 @@
         }
       }
     },
+    "profile.codec": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codec"
+          }
+        }
+      }
+    },
     "role.host": {
       "localizations": {
         "vi": {

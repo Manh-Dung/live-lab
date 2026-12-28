@@ -377,6 +377,27 @@ struct LiveSessionCoordinatorTests {
         #expect(transport.closedIDs == transport.viewerJoinIDs)
     }
 
+    @Test func publishProfileUpdatesInIdleAndLocksWhileActive() async throws {
+        var custom = PublishProfile(codec: .h264, simulcast: true, dynacast: true, adaptiveStream: true)
+        coordinator.setPublishProfile(custom)
+        #expect(coordinator.state.publishProfile == custom)
+        #expect(transport.publishProfiles == [custom])
+
+        coordinator.startPreview()
+        try await waitUntil { coordinator.state.phase == .preview }
+        #expect(coordinator.state.publishProfile == custom)
+
+        // Cannot change profile mid-session.
+        custom.codec = .vp8
+        coordinator.setPublishProfile(custom)
+        #expect(coordinator.state.publishProfile.codec == .h264)
+        #expect(transport.publishProfiles.count == 1)
+
+        coordinator.stop()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.publishProfile.codec == .h264)
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -423,6 +444,7 @@ struct LiveSessionCoordinatorTests {
         var grayscaleValues: [Double] = []
         var faceModes: [FaceOverlayMode] = []
         var audioMixes: [(mic: Double, music: Double)] = []
+        var publishProfiles: [PublishProfile] = []
         var sentInteractions: [(data: Data, reliable: Bool)] = []
         var cameraChanges: [(id: UUID, facing: CameraFacing)] = []
         var publishStatus: TransportStatus = .live(audioMuted: false)
@@ -458,6 +480,7 @@ struct LiveSessionCoordinatorTests {
         func setGrayscaleIntensity(_ value: Double) { grayscaleValues.append(value) }
         func setFaceOverlayMode(_ mode: FaceOverlayMode) { faceModes.append(mode) }
         func setAudioMix(micGain: Double, musicGain: Double) { audioMixes.append((micGain, musicGain)) }
+        func setPublishProfile(_ profile: PublishProfile) { publishProfiles.append(profile) }
         func sendInteraction(id: UUID, data: Data, reliable: Bool) async throws { sentInteractions.append((data, reliable)) }
         func interrupt(id: UUID) async { interruptedIDs.append(id) }
         func close(id: UUID) async { closedIDs.append(id) }
