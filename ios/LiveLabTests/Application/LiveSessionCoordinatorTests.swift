@@ -233,6 +233,18 @@ struct LiveSessionCoordinatorTests {
         #expect(transport.faceModes == [.landmarks, .glasses, .off])
     }
 
+    @Test func audioMixClampsAndForwardsToSession() {
+        coordinator.setAudioMix(micGain: -0.2, musicGain: 1.5)
+        #expect(coordinator.state.micGain == 0)
+        #expect(coordinator.state.musicGain == 1)
+        coordinator.setAudioMix(micGain: 0.4, musicGain: 0.7)
+        #expect(coordinator.state.micGain == 0.4)
+        #expect(coordinator.state.musicGain == 0.7)
+        #expect(transport.audioMixes.count == 2)
+        #expect(transport.audioMixes[0].mic == 0 && transport.audioMixes[0].music == 1)
+        #expect(transport.audioMixes[1].mic == 0.4 && transport.audioMixes[1].music == 0.7)
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -274,6 +286,7 @@ struct LiveSessionCoordinatorTests {
         var muteCommands: [Bool] = []
         var grayscaleValues: [Double] = []
         var faceModes: [FaceOverlayMode] = []
+        var audioMixes: [(mic: Double, music: Double)] = []
         var cameraChanges: [(id: UUID, facing: CameraFacing)] = []
         var publishStatus: TransportStatus = .live(audioMuted: false)
         var suspendPublish = false
@@ -302,6 +315,7 @@ struct LiveSessionCoordinatorTests {
         func setAudioMuted(id: UUID, muted: Bool) async throws { muteCommands.append(muted) }
         func setGrayscaleIntensity(_ value: Double) { grayscaleValues.append(value) }
         func setFaceOverlayMode(_ mode: FaceOverlayMode) { faceModes.append(mode) }
+        func setAudioMix(micGain: Double, musicGain: Double) { audioMixes.append((micGain, musicGain)) }
         func interrupt(id: UUID) async { interruptedIDs.append(id) }
         func close(id: UUID) async { closedIDs.append(id) }
     }

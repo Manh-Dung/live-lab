@@ -203,6 +203,33 @@ struct LiveKitLiveSessionTests {
         #expect(snap.right.last!.x > 0.7)
     }
 
+    @Test func audioMixAppliesToneOnlyToBand0AndScalesMicAcrossAllBands() {
+        let loop = AudioMixMath.buildToneLoop(sampleRate: 48_000, durationSeconds: 0.1)
+        let peak = loop.map(abs).max() ?? 0
+        #expect(peak > 0.05 && peak < 0.5)
+
+        var buffer = Array<Float>(repeating: 1000, count: 480)
+        var cursor: Double = 0
+        buffer.withUnsafeMutableBufferPointer { dst in
+            loop.withUnsafeBufferPointer { src in
+                AudioMixMath.mixPlanarChannel(
+                    dst.baseAddress!,
+                    frames: 480,
+                    framesPerBand: 160,
+                    toneLoop: src,
+                    cursor: &cursor,
+                    micGain: 0,
+                    musicGain: 1
+                )
+            }
+        }
+        // Band 0 contains non-zero tone samples.
+        let band0Energy = buffer[0..<160].map(abs).reduce(0, +)
+        #expect(band0Energy > 1000)
+        // Upper sub-bands only get micGain (0 -> silence).
+        #expect(buffer[160..<480].allSatisfy { $0 == 0 })
+    }
+
     private func startPublishing(
         _ coordinator: LiveSessionCoordinator,
         session: LiveKitLiveSession

@@ -22,6 +22,7 @@ final class LiveLabViewModel {
     func toggleAudio() { coordinator.toggleAudio() }
     func setGrayscaleIntensity(_ value: Double) { coordinator.setGrayscaleIntensity(value) }
     func setFaceOverlayMode(_ mode: FaceOverlayMode) { coordinator.setFaceOverlayMode(mode) }
+    func setAudioMix(micGain: Double, musicGain: Double) { coordinator.setAudioMix(micGain: micGain, musicGain: musicGain) }
     func stop() { coordinator.stop() }
     func interrupt() { coordinator.interrupt() }
     func checkPermissions() { coordinator.checkPermissions() }

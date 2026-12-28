@@ -23,6 +23,7 @@ protocol LiveSession: AnyObject {
     func setAudioMuted(id: UUID, muted: Bool) async throws
     func setGrayscaleIntensity(_ value: Double)
     func setFaceOverlayMode(_ mode: FaceOverlayMode)
+    func setAudioMix(micGain: Double, musicGain: Double)
     func interrupt(id: UUID) async
     func close(id: UUID) async
 }

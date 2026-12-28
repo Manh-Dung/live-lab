@@ -241,6 +241,26 @@
         }
       }
     },
+    "effect.micGain": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Micro"
+          }
+        }
+      }
+    },
+    "effect.musicGain": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhạc thử"
+          }
+        }
+      }
+    },
     "failure.interrupted": {
       "localizations": {
         "vi": {

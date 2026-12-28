@@ -101,6 +101,14 @@ final class LiveSessionCoordinator {
         session.setFaceOverlayMode(mode)
     }
 
+    func setAudioMix(micGain: Double, musicGain: Double) {
+        let clampedMic = min(max(micGain, 0), 1)
+        let clampedMusic = min(max(musicGain, 0), 1)
+        state.micGain = clampedMic
+        state.musicGain = clampedMusic
+        session.setAudioMix(micGain: clampedMic, musicGain: clampedMusic)
+    }
+
     func stop() {
         end()
     }

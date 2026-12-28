@@ -79,6 +79,8 @@ struct LiveSessionState: Equatable {
     var audioMuted = false
     var grayscaleIntensity: Double = 0
     var faceOverlayMode: FaceOverlayMode = .off
+    var micGain: Double = 1.0
+    var musicGain: Double = 0.0
     var controlInProgress = false
     var failure: SessionFailure?
 

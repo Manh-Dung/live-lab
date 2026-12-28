@@ -55,6 +55,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
 
     private let roomOperations: RoomOperations
     private let videoProcessor = GrayscaleVideoProcessor()
+    private let audioMixer = AudioMixerProcessor()
     private var attempt: Attempt?
     var onStatus: ((UUID, TransportStatus) -> Void)?
     let preview = LiveKitPreviewSource()
@@ -133,9 +134,13 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
                 options: AudioCaptureOptions(echoCancellation: false, autoGainControl: false, noiseSuppression: false)
             )
         } else {
+            audioMixer.reset()
+            AudioManager.shared.capturePostProcessingDelegate = audioMixer
             microphone = await LocalAudioTrack.createTrack()
         }
 #else
+        audioMixer.reset()
+        AudioManager.shared.capturePostProcessingDelegate = audioMixer
         microphone = await LocalAudioTrack.createTrack()
 #endif
         try checkActive(attempt)
@@ -182,6 +187,10 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         videoProcessor.setFaceOverlayMode(mode)
     }
 
+    func setAudioMix(micGain: Double, musicGain: Double) {
+        audioMixer.setMix(micGain: micGain, musicGain: musicGain)
+    }
+
     func interrupt(id: UUID) async {
         guard let attempt, attempt.id == id else { return }
         attempt.interrupted = true
@@ -204,6 +213,10 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
             try? AudioManager.shared.setManualRenderingMode(previousMode)
         }
 #endif
+        if AudioManager.shared.capturePostProcessingDelegate === audioMixer {
+            AudioManager.shared.capturePostProcessingDelegate = nil
+        }
+        audioMixer.reset()
         videoProcessor.reset()
         self.attempt = nil
     }

@@ -177,6 +177,36 @@ struct LiveLabScreen<Preview: View>: View {
             }
             .pickerStyle(.segmented)
             .disabled(!model.state.canAdjustEffects)
+            if model.state.source == .device && model.state.phase == .live {
+                mixSlider(
+                    title: "effect.micGain",
+                    value: Binding(
+                        get: { model.state.micGain },
+                        set: { model.setAudioMix(micGain: $0, musicGain: model.state.musicGain) }
+                    )
+                )
+                mixSlider(
+                    title: "effect.musicGain",
+                    value: Binding(
+                        get: { model.state.musicGain },
+                        set: { model.setAudioMix(micGain: model.state.micGain, musicGain: $0) }
+                    )
+                )
+            }
+        }
+    }
+
+    private func mixSlider(title: LocalizedStringKey, value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title)
+                    .font(.subheadline)
+                Spacer()
+                Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: 0...1)
         }
     }
 
