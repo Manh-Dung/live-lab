@@ -37,14 +37,27 @@ Trong bài thử năm vòng trên simulator sạch cùng phiên bản, trình nh
 
 Với Xcode 27.1 và iPhone 16 Pro Simulator iOS 27.0, đã chạy đạt 28 lượt kiểm thử. Năm vòng xem trước ngoại tuyến dùng track LiveKit thật và xác nhận track dừng sau mỗi vòng. Các ca lỗi kết nối, phát video và phát audio thay kết quả lời gọi SDK tại adapter, rồi kiểm tra bộ điều phối dọn phiên và dừng track xem trước. Bản Release cho iPhone biên dịch thành công.
 
-Bài giao diện xác nhận bấm Home khi đang xem trước sẽ dừng nguồn thử. Khi quay lại, app về trạng thái **Sẵn sàng** và không tự mở lại nguồn. Sau khi từ chối quyền camera, nút **Mở Cài đặt** mở được ứng dụng Cài đặt, nhưng runtime simulator hiển thị trang Cài đặt chung. Ca vào thẳng trang quyền của Live Lab vẫn chờ đối chiếu trên iPhone.
+Bài giao diện xác nhận bấm Home khi đang xem trước sẽ dừng nguồn thử. Khi quay lại, app về trạng thái **Sẵn sàng** và không tự mở lại nguồn. Sau khi từ chối quyền camera, nút **Mở Cài đặt** mở trang Cài đặt chung trên simulator. Kết quả mở trang quyền riêng trên iPhone được ghi ở phần bên dưới.
 
-| Mốc | Chạy trên simulator | Chờ iPhone thật |
+| Mốc | Chạy trên simulator | Phạm vi kiểm thử trên iPhone |
 |---|---|---|
 | Chặng 1 | Đã lặp xem trước ngoại tuyến và chạy đủ 5 vòng Cloud với nguồn tổng hợp. | Phát camera và micro thật liên tục 10 phút. Vào và rời phòng 5 lần, đổi camera trước và trong lúc phát. Kiểm tra chữ ở camera trước không bị lật phía Mac, mute micro và nhả nguồn khi dừng. |
 | 10A | Tiêm lỗi và dừng tại ba điểm gọi SDK là kết nối, phát video và phát audio. Kiểm tra ca audio lỗi sau bước video thành công, dừng lặp và kết quả muộn. | Đối chiếu chỉ báo camera, micro và track phía Mac sau các vòng phát thật. |
 | 10C | Đã kiểm tra xin quyền bị từ chối hoặc trả lời muộn, thu hồi quyền khi đang kết nối và dừng trong trạng thái nối lại. Đã thử Home và chạy nối lại nhanh, toàn bộ và dừng giữa lúc nối lại qua Cloud. | Thử thu hồi quyền, khóa máy, ra nền khi đang phát, cuộc gọi, đổi tai nghe, Wi-Fi sang mạng di động, mất mạng ngắn và dài. Kiểm tra số track và trạng thái mute sau nối lại. |
 | Chặng 2 và 10H | Kiểm tra công cụ thu số liệu phía nhận bằng nguồn tổng hợp. | Đo riêng đường truyền cơ sở và chạy bài 720p30 trong 30 phút theo tiêu chí của [chặng 10H](../ROADMAP.md#chặng-10h-nghiệm-thu-phiên-dài-p1). |
+
+### Kết quả trên iPhone 11
+
+Ngày 28/12/2026, dùng iPhone 11 chạy iOS 18.5, Live Lab 0.1.0 (build 1, bản Debug từ `15ca8e6`) và trình nhận LiveKit SDK trên Mac. Phòng LiveKit Cloud dùng hai danh tính thử riêng. Trình nhận chỉ đếm track, khung hình và mức tín hiệu âm thanh. Development Token Server được tắt ngay sau khi cấp token thử.
+
+| Ca kiểm thử | Kết quả |
+|---|---|
+| Camera, micro và Cài đặt | Camera thật hiển thị xem trước. Từ chối micro hoặc thu hồi camera đưa app về **Sẵn sàng** và hiện hướng dẫn cấp quyền tương ứng. Nút **Mở Cài đặt** mở trang quyền của Live Lab với đúng công tắc camera và micro. Đã bật lại cả hai quyền. |
+| Vào và rời phòng | Đạt 5/5 vòng. Mỗi vòng Mac nhận đúng một track hình và một track tiếng, giải mã được hình 720 × 1280, nhận được tín hiệu micro và còn 0 track sau khi dừng. Lệnh đổi camera trong lượt đầu giữ cùng publication video. Mức tín hiệu ở Mac về 0 sau khi tắt micro và trở lại sau khi bật. |
+| Ra nền | Chuyển từ Live Lab sang Cài đặt khi xem trước và khi đang phát đều dừng phiên. Khi quay lại, app ở **Sẵn sàng** và chờ thao tác mới. Trong ca đang phát, Mac còn 0 track. Thao tác Home riêng mới đến bộ chuyển ứng dụng trên thiết bị này. |
+| Mất mạng thực tế | Bật Chế độ máy bay từ Trung tâm điều khiển trong lúc phát, xác nhận Wi-Fi và dữ liệu di động đều tắt. App báo **Đang nối lại với phòng**. Sau khi có mạng, Mac nhận một publication mới cho mỗi nguồn và giải mã lại cả hình lẫn tiếng. Đã khôi phục Wi-Fi và dữ liệu di động sau lượt thử. |
+
+Các lượt tiếp theo trên cùng iPhone, gồm chiều chữ, Home, khóa màn hình, cuộc gọi và khôi phục mạng, được ghi theo từng ca trong [chặng 1](../ROADMAP.md#chặng-1-phát-được-buổi-live-đầu-tiên) và [chặng 10C](../ROADMAP.md#chặng-10c-quyền-vòng-đời-và-nối-lại-p0).
 
 ## Kiểm tra bằng Xcode
 

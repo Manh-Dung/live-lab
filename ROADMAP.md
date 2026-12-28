@@ -76,7 +76,14 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Development Token Server: đã tắt lại sau mỗi buổi thử (`Token server disabled`). Không lưu secret hay token vào Git/APK.
 - Chưa chạy: phiên giữ live liên tục 10 phút.
 
-**Nhánh iOS của chặng 1.** Trên iPhone 16 Pro Simulator iOS 27.0, host SwiftUI phát tín hiệu thử qua LiveKit Cloud. Mac nhận đúng một track hình và một track tiếng trong 5/5 vòng, rồi còn 0 track khi host rời phòng. Đã kiểm tra Home khi xem trước và các nhánh nối lại bằng API debug của LiveKit. Chờ iPhone thật để nghiệm thu camera và micro 10 phút, 5 vòng vào/rời với nguồn thật, mở trang quyền của Live Lab và thử gián đoạn mạng thực tế. Xem [kết quả và kế hoạch kiểm thử iOS](ios/README.md#nghiệm-thu-theo-roadmap).
+**Nhánh iOS của chặng 1.** Đã chạy 5 vòng trên iPhone 16 Pro Simulator iOS 27.0 với tín hiệu thử, kiểm tra Home khi xem trước và các nhánh nối lại bằng API debug của LiveKit. Ngày 28/12/2026, iPhone 11 chạy iOS 18.5 đạt 5/5 vòng LiveKit Cloud với camera và micro thật. Mac nhận đúng một track mỗi loại khi phát và còn 0 track khi dừng hoặc chuyển sang Cài đặt. Nút **Mở Cài đặt** mở đúng trang quyền Live Lab. Sau khi ngắt cả Wi-Fi và dữ liệu di động bằng Chế độ máy bay, app nối lại và Mac nhận lại hai track. Xem [kết quả trên iPhone 11](ios/README.md#kết-quả-trên-iphone-11).
+
+| Ca bổ sung trên iPhone 11 | Kết quả |
+|---|---|
+| Chiều chữ ở camera trước | Đạt. Người dùng đưa tờ `LIVE LAB 123` trước camera. Mac nhận dạng đúng chuỗi từ khung video giải mã mà không lật ảnh hoặc lưu khung hình. |
+| Home trong lúc phát | Đạt. Người dùng vuốt về màn hình chính, Mac gỡ cả hai track và còn 0 track. Khi mở lại, Live Lab ở **Sẵn sàng**, có thông báo dừng do ra nền, và chỉ phát sau thao tác mới. |
+| Khóa màn hình trong lúc phát | Đạt. Người dùng khóa bằng nút sườn rồi mở khóa. Mac gỡ cả hai track và còn 0 track. Live Lab trở về **Sẵn sàng** và không tự phát lại. |
+| Phát liên tục 10 phút (bản Release kiểm đo, `video/VP8`, Wi-Fi) | Đạt thời lượng ở lượt 2 (`628,0 s` tổng, `624,8 s` đo, dừng sạch về **Sẵn sàng**, Mac về `0` track). Lượt 1 dừng an toàn ở `374,2 s` (`23,05 FPS`, `803,6 kbps`, `jitter tb 67,39 ms`, `lost=310`, `freezes=92`) do mất gói nặng rồi reconnect chỉ công bố lại audio. Lượt 2: `17.315` khung hình, **`27,66 FPS`**, **`1.078,6 kbps`**, `jitter tb 18,08 ms`, `lost=162`, `dropped=174`, `freezes=175`, `max_video_gap_ms=4.526,9 ms`; kích thước `540×960` (`210` mẫu), `180×320` (`84`), `360×640` (`7`), `270×480` (`6`), `720×1280` (`6` mẫu cuối ở `30 FPS`, `jitter 5 ms`). Audio `314/314` cửa sổ có tín hiệu (`62.739` khung, `max_audio_gap_ms=59,0 ms`). Đã tách lỗi `missingTracksAfterReconnect` khỏi lỗi quyền token trên iOS (`19/19` unit test đạt). |
 
 ## Chặng 2. Đo đường truyền khi chưa có hiệu ứng
 
@@ -107,6 +114,13 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
   - `LiveLabStats` phía host: `540 × 960` / `30–31 FPS` / `1669,4–1737,0 kbps`, `jitter 6,1–8,6 ms`, `RTT 63,0–68,8 ms`, `lost = 0`, `thermal = NORMAL`, `ql = bandwidth`, `tKbps = 1700`, `enc = OMX.qcom.video.encoder.vp8`.
   - `11` mẫu ảnh chụp (chênh `giờ Mac gốc − giờ trong khung video`): `249, 250, 267, 234, 233, 233, 251, 250, 233*, 233*, 206* ms` (`*` có chồng bóng chữ nhẹ ~`10 ms` do phơi sáng camera).
   - **Tổng hợp (`n = 11`):** nhỏ nhất **`206 ms`**, **trung vị `234 ms`**, trung bình **`239,9 ms`**, **max `267 ms`** — đạt xa mục tiêu `< 1000 ms`. (Vẫn còn cần đo trôi hình–tiếng 15 phút ở Chặng 7.)
+
+**Nhánh iOS Chặng 2 (iPhone 11, iOS 18.5, bản Release kiểm đo, camera sau, `video/VP8`, Wi-Fi, ngày 28/12/2026):**
+
+| Lượt iOS | Độ phân giải / FPS nhận | Codec thực dùng | Bitrate / jitter / mất / bỏ / freeze | Độ trễ đồng hồ (ms) | Ghi chú |
+|---|---|---|---|---|---|
+| iOS-A1 (`TR_VCwDDVtZrTofqd`, `336,4 s`, chưa kèm 5 pha chuyển động) | `720×1280` (`121` mẫu), `360×640` (`45`), `540×960` (`3`) / **`29,80 FPS`** (`min 18,98`) | `video/VP8` | `1.590,1 kbps` / `jitter tb 7,27 ms` / `lost 2` / **`dropped 0`** / `freezes 14` | Chưa giải mã được (`0` mẫu `clock`) | Audio `169/169` cửa sổ (`max_gap 86,9 ms`), dừng sạch về `0` track |
+| iOS-front (`TR_VCQwWFrD5Hdxck`, `234,3 s`, camera trước) | **`720×1280` (`118/118` mẫu)** / **`29,93 FPS`** (`min 26,49`) | `video/VP8` | `1.666,3 kbps` / `jitter tb 6,62 ms` / **`lost 0`** / **`dropped 0`** / `freezes 13` | Chưa đo | Dừng sớm theo yêu cầu; audio `118/118` cửa sổ (`max_gap 106,3 ms`), dừng sạch về `0` track |
 
 ## Chặng 3. Filter GPU đầu tiên mà người xem nhìn thấy
 
@@ -414,6 +428,16 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
   - **Bước 4 (Wi-Fi sang 4G trên Xiaomi 13T `2306EPN60G` / `aristotle`, `27/12/2026`, `Development token server` đã tắt `OFF`):** `23:27:57.951 sid=1 RECONNECTING mic_muted=false` -> `23:28:02.838 RECONNECTED_START mic_muted=false` -> `23:28:03.447 RECONNECTED_LIVE mic_muted=false` (`4,89 s` reconnect + `0,61 s` reconcile = **`5,5 s`** tự phục hồi sạch, giữ nguyên `mic_muted=false`) — **Đạt**.
   - **Bước 5 (cuộc gọi đến / ra nền trên Xiaomi 13T `2306EPN60G`):** `sid=1, 2, 3` đều dừng sạch `STOPPING -> STOPPED detail=backgrounded err=none` trong `0,51–0,79 s` (`23:31:48.938->.723`, `23:32:32.424->.186`, `23:33:52.320->.830`), không tự phát lại. `CRASH BUFFER` không có crash `com.livelab.app`, `exit-info` chỉ có `FORCE STOP` thủ công lúc `23:25:45`, `Active Camera Clients: []` (`DISCONNECT device 1` lúc `23:33:52`) — **Đạt**.
 - **Trạng thái 10C:** hoàn tất cả 6/6 bước thực tế trên thiết bị thật (bước 1, 2, 3, 6 trên Redmi Note 9 Pro `joyeuse`; bước 4, 5 trên Xiaomi 13T `aristotle`).
+
+**Kết quả bổ sung iOS ngày 28/12/2026 (iPhone 11, iOS 18.5, Live Lab 0.1.0):**
+
+| Ca | Kết quả trên iPhone |
+|---|---|
+| Cuộc gọi đến đang phát | Đạt. Người dùng nghe cuộc gọi rồi quay lại Live Lab. Mac nhận sự kiện rời phòng và còn 0 track. App ở **Sẵn sàng**, báo dừng do ra nền hoặc gián đoạn âm thanh và chờ thao tác phát mới. |
+| Đổi đường âm thanh qua tai nghe | Chưa chạy vì không có tai nghe để đổi đường âm thanh trên iPhone. |
+| Mất mạng ngắn khi micro đang tắt | Ngắt Wi-Fi và dữ liệu di động bằng Chế độ máy bay khoảng 8 giây. Mac thấy micro đã tắt trước lúc mất mạng. Khi mạng trở lại, SDK nối lại toàn bộ và chỉ phát lại video. Live Lab dừng phiên vì thiếu publication micro, Mac còn 0 track và không có tín hiệu mic phát lại. Đạt yêu cầu dừng an toàn. Ca tiếp tục phát qua gián đoạn ngắn trong khi giữ mute chưa đạt ở lượt này. |
+| Dừng khi đang nối lại | Đạt. Trong lúc iPhone không có mạng, app báo **Đang nối lại với phòng** và nhận thao tác **Dừng**. Sau khi mạng trở lại, app vẫn **Sẵn sàng** và không tự công bố lại track. Mac còn 0 track khi dịch vụ phát hiện host đã rời. |
+| Wi-Fi sang 4G/LTE | Đạt về phục hồi phiên. Người dùng tắt riêng Wi-Fi và xác nhận biểu tượng 4G/LTE. Live Lab trở lại **Đang phát trực tiếp**. Mac nhận một track tiếng và một track hình mới, lần lượt sau khoảng 2,65 giây và 4,32 giây kể từ khi gỡ track cũ. Hình lúc đầu giảm từ 720 × 1280 xuống 180 × 320. |
 
 ### Chặng 10D. Chat, tim và điều phối sự kiện (P1)
 
