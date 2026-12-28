@@ -90,6 +90,12 @@ final class LiveSessionCoordinator {
         }
     }
 
+    func setGrayscaleIntensity(_ value: Double) {
+        let clamped = min(max(value, 0), 1)
+        state.grayscaleIntensity = clamped
+        session.setGrayscaleIntensity(clamped)
+    }
+
     func stop() {
         end()
     }

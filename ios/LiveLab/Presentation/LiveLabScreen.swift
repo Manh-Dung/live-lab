@@ -108,6 +108,7 @@ struct LiveLabScreen<Preview: View>: View {
             }
             .disabled(model.state.controlInProgress)
             if model.state.source == .device { switchCameraButton }
+            grayscaleControl
             stopButton
         case .live:
             HStack {
@@ -122,6 +123,7 @@ struct LiveLabScreen<Preview: View>: View {
                 )
                 .disabled(!model.state.canToggleAudio)
             }
+            grayscaleControl
             stopButton
         case .stopping:
             ProgressView()
@@ -141,6 +143,27 @@ struct LiveLabScreen<Preview: View>: View {
             return model.state.audioMuted ? "speaker.slash" : "speaker.wave.2"
         }
         return model.state.audioMuted ? "mic.slash" : "mic"
+    }
+
+    private var grayscaleControl: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("effect.grayscale")
+                    .font(.subheadline)
+                Spacer()
+                Text(model.state.grayscaleIntensity, format: .percent.precision(.fractionLength(0)))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Slider(
+                value: Binding(
+                    get: { model.state.grayscaleIntensity },
+                    set: { model.setGrayscaleIntensity($0) }
+                ),
+                in: 0...1
+            )
+            .disabled(!model.state.canAdjustEffects)
+        }
     }
 
     private var switchCameraButton: some View {

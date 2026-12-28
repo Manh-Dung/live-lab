@@ -20,6 +20,7 @@ final class LiveLabViewModel {
 #endif
     func switchCamera() { coordinator.switchCamera() }
     func toggleAudio() { coordinator.toggleAudio() }
+    func setGrayscaleIntensity(_ value: Double) { coordinator.setGrayscaleIntensity(value) }
     func stop() { coordinator.stop() }
     func interrupt() { coordinator.interrupt() }
     func checkPermissions() { coordinator.checkPermissions() }

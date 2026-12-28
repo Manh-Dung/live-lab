@@ -181,6 +181,16 @@
         }
       }
     },
+    "effect.grayscale": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đen trắng"
+          }
+        }
+      }
+    },
     "failure.interrupted": {
       "localizations": {
         "vi": {

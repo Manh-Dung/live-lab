@@ -1,4 +1,5 @@
 #if targetEnvironment(simulator)
+import CoreVideo
 import Foundation
 import LiveKit
 import Testing
@@ -91,6 +92,62 @@ struct LiveKitLiveSessionTests {
         try await waitUntil { statuses == [.reconnecting, .disconnected] }
         await session.interrupt(id: id)
         await session.close(id: id)
+    }
+
+    @Test func grayscaleProcessorPassthroughAndDesaturation() throws {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            16,
+            16,
+            kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]] as CFDictionary,
+            &buffer
+        )
+        try #require(status == kCVReturnSuccess)
+        let input = try #require(buffer)
+        CVPixelBufferLockBaseAddress(input, [])
+        let base = try #require(CVPixelBufferGetBaseAddress(input)).assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(input)
+        for y in 0..<16 {
+            for x in 0..<16 {
+                let p = y * stride + x * 4
+                base[p] = 20       // B
+                base[p + 1] = 40   // G
+                base[p + 2] = 220  // R
+                base[p + 3] = 255  // A
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(input, [])
+
+        let processor = GrayscaleVideoProcessor()
+        let frame = VideoFrame(
+            dimensions: Dimensions(width: 16, height: 16),
+            rotation: ._0,
+            timeStampNs: 123,
+            rtpTimestamp: 456,
+            buffer: CVPixelVideoBuffer(pixelBuffer: input)
+        )
+
+        // Passthrough at 0.0 returns exact same backing pixel buffer
+        let passthrough = try #require(processor.process(frame: frame))
+        #expect(passthrough.toCVPixelBuffer() === input)
+
+        // Full grayscale at 1.0 produces equal R/G/B channels within rounding tolerance
+        processor.setIntensity(1.0)
+        let gray = try #require(processor.process(frame: frame))
+        let output = try #require(gray.toCVPixelBuffer())
+        #expect(output !== input)
+        #expect(gray.timeStampNs == 123)
+        #expect(gray.rtpTimestamp == 456)
+        CVPixelBufferLockBaseAddress(output, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(output, .readOnly) }
+        let out = try #require(CVPixelBufferGetBaseAddress(output)).assumingMemoryBound(to: UInt8.self)
+        let b = Int(out[0])
+        let g = Int(out[1])
+        let r = Int(out[2])
+        #expect(abs(r - g) <= 2 && abs(g - b) <= 2)
+        processor.reset()
     }
 
     private func startPublishing(

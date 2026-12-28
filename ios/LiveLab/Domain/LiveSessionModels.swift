@@ -70,6 +70,7 @@ struct LiveSessionState: Equatable {
     var facing: CameraFacing = .front
     var source: SessionSource = .device
     var audioMuted = false
+    var grayscaleIntensity: Double = 0
     var controlInProgress = false
     var failure: SessionFailure?
 
@@ -79,5 +80,9 @@ struct LiveSessionState: Equatable {
 
     var canToggleAudio: Bool {
         !controlInProgress && phase == .live
+    }
+
+    var canAdjustEffects: Bool {
+        phase == .preview || phase == .live
     }
 }

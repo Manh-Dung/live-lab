@@ -213,6 +213,16 @@ struct LiveSessionCoordinatorTests {
         #expect(transport.closedIDs == transport.previewIDs)
     }
 
+    @Test func grayscaleIntensityClampsAndForwardsToSession() {
+        coordinator.setGrayscaleIntensity(-0.5)
+        #expect(coordinator.state.grayscaleIntensity == 0)
+        coordinator.setGrayscaleIntensity(0.6)
+        #expect(coordinator.state.grayscaleIntensity == 0.6)
+        coordinator.setGrayscaleIntensity(1.5)
+        #expect(coordinator.state.grayscaleIntensity == 1)
+        #expect(transport.grayscaleValues == [0, 0.6, 1])
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -252,6 +262,7 @@ struct LiveSessionCoordinatorTests {
         var interruptedIDs: [UUID] = []
         var closedIDs: [UUID] = []
         var muteCommands: [Bool] = []
+        var grayscaleValues: [Double] = []
         var cameraChanges: [(id: UUID, facing: CameraFacing)] = []
         var publishStatus: TransportStatus = .live(audioMuted: false)
         var suspendPublish = false
@@ -278,6 +289,7 @@ struct LiveSessionCoordinatorTests {
 
         func switchCamera(id: UUID, facing: CameraFacing) async throws { cameraChanges.append((id, facing)) }
         func setAudioMuted(id: UUID, muted: Bool) async throws { muteCommands.append(muted) }
+        func setGrayscaleIntensity(_ value: Double) { grayscaleValues.append(value) }
         func interrupt(id: UUID) async { interruptedIDs.append(id) }
         func close(id: UUID) async { closedIDs.append(id) }
     }

@@ -54,6 +54,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
     }
 
     private let roomOperations: RoomOperations
+    private let videoProcessor = GrayscaleVideoProcessor()
     private var attempt: Attempt?
     var onStatus: ((UUID, TransportStatus) -> Void)?
     let preview = LiveKitPreviewSource()
@@ -88,6 +89,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
 #endif
         }
         try checkActive(attempt)
+        video.processor = videoProcessor
         attempt.camera = video
         try await video.start()
         try checkActive(attempt)
@@ -172,6 +174,10 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         guard microphone.isMuted == muted else { throw SessionFailure.microphoneControl }
     }
 
+    func setGrayscaleIntensity(_ value: Double) {
+        videoProcessor.setIntensity(value)
+    }
+
     func interrupt(id: UUID) async {
         guard let attempt, attempt.id == id else { return }
         attempt.interrupted = true
@@ -194,6 +200,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
             try? AudioManager.shared.setManualRenderingMode(previousMode)
         }
 #endif
+        videoProcessor.reset()
         self.attempt = nil
     }
 

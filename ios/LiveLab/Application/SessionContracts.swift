@@ -21,6 +21,7 @@ protocol LiveSession: AnyObject {
     func connectAndPublish(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus
     func switchCamera(id: UUID, facing: CameraFacing) async throws
     func setAudioMuted(id: UUID, muted: Bool) async throws
+    func setGrayscaleIntensity(_ value: Double)
     func interrupt(id: UUID) async
     func close(id: UUID) async
 }
