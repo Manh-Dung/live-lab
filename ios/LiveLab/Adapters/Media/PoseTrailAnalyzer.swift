@@ -94,9 +94,28 @@ final class WristTrailHistory: @unchecked Sendable {
         leftSamples = left
         rightSamples = right
         return WristTrailSnapshot(
-            left: left.map(\.point),
-            right: right.map(\.point)
+            left: smooth(left),
+            right: smooth(right)
         )
+    }
+
+    private func smooth(_ samples: [TrailSample]) -> [CGPoint] {
+        guard samples.count > 1 else { return samples.map(\.point) }
+        let timestampsMs = samples.map { Int64($0.timestampNs / 1_000_000) }
+        let xs = samples.map { Float($0.point.x) }
+        let ys = samples.map { Float($0.point.y) }
+        let confidences = [Float](repeating: 1.0, count: samples.count)
+        guard let filtered = try? RustMotionFilter.smoothBatch(
+            timestampsMs: timestampsMs,
+            xs: xs,
+            ys: ys,
+            confidences: confidences
+        ) else {
+            return samples.map(\.point)
+        }
+        return filtered.compactMap { sample in
+            sample.valid ? CGPoint(x: CGFloat(sample.x), y: CGFloat(sample.y)) : nil
+        }
     }
 
     func reset() {

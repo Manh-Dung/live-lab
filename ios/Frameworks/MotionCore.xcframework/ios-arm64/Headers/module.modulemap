@@ -1,0 +1,4 @@
+module MotionCore {
+    header "motion_core.h"
+    export *
+}

@@ -160,6 +160,71 @@ pub fn smooth_batch_slices(
     Ok(n)
 }
 
+pub const MOTION_ERR_INVALID_INPUT: i32 = -1;
+pub const MOTION_ERR_PANIC: i32 = -2;
+
+/// C ABI entrypoint for iOS/Swift (and other native callers) to smooth a batch of wrist coordinates.
+///
+/// # Safety
+/// When `len > 0`, all pointer arguments must be valid, non-null, properly aligned buffers of at least
+/// `len` elements, and output buffers must not overlap input buffers.
+#[no_mangle]
+pub unsafe extern "C" fn livelab_motion_smooth_batch(
+    len: usize,
+    timestamps_ms: *const i64,
+    xs: *const f32,
+    ys: *const f32,
+    confidences: *const f32,
+    out_xs: *mut f32,
+    out_ys: *mut f32,
+    out_valid: *mut u8,
+    out_break: *mut u8,
+) -> i32 {
+    if len == 0 {
+        return 0;
+    }
+    if len > (i32::MAX as usize)
+        || timestamps_ms.is_null()
+        || xs.is_null()
+        || ys.is_null()
+        || confidences.is_null()
+        || out_xs.is_null()
+        || out_ys.is_null()
+        || out_valid.is_null()
+        || out_break.is_null()
+    {
+        return MOTION_ERR_INVALID_INPUT;
+    }
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: Caller guarantees non-null, aligned, non-overlapping buffers of length `len`.
+        let ts = std::slice::from_raw_parts(timestamps_ms, len);
+        let x_in = std::slice::from_raw_parts(xs, len);
+        let y_in = std::slice::from_raw_parts(ys, len);
+        let c_in = std::slice::from_raw_parts(confidences, len);
+        let x_out = std::slice::from_raw_parts_mut(out_xs, len);
+        let y_out = std::slice::from_raw_parts_mut(out_ys, len);
+        let v_out = std::slice::from_raw_parts_mut(out_valid, len);
+        let b_out = std::slice::from_raw_parts_mut(out_break, len);
+
+        smooth_batch_slices(
+            WristFilterConfig::default(),
+            ts,
+            x_in,
+            y_in,
+            c_in,
+            x_out,
+            y_out,
+            v_out,
+            b_out,
+        )
+        .map(|n| n as i32)
+        .unwrap_or(MOTION_ERR_INVALID_INPUT)
+    }));
+
+    result.unwrap_or(MOTION_ERR_PANIC)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,5 +331,65 @@ mod tests {
             &mut ob,
         );
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn c_abi_handles_empty_null_and_valid_batch() {
+        let ts = [0i64, 33, 66];
+        let xs = [0.2f32, 0.2, 0.8];
+        let ys = [0.3f32, 0.3, 0.3];
+        let cs = [0.9f32, 0.9, 0.9];
+        let mut ox = [0.0f32; 3];
+        let mut oy = [0.0f32; 3];
+        let mut ov = [0u8; 3];
+        let mut ob = [0u8; 3];
+
+        unsafe {
+            assert_eq!(
+                livelab_motion_smooth_batch(
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                ),
+                0
+            );
+            assert_eq!(
+                livelab_motion_smooth_batch(
+                    1,
+                    std::ptr::null(),
+                    xs.as_ptr(),
+                    ys.as_ptr(),
+                    cs.as_ptr(),
+                    ox.as_mut_ptr(),
+                    oy.as_mut_ptr(),
+                    ov.as_mut_ptr(),
+                    ob.as_mut_ptr(),
+                ),
+                MOTION_ERR_INVALID_INPUT
+            );
+            let n = livelab_motion_smooth_batch(
+                3,
+                ts.as_ptr(),
+                xs.as_ptr(),
+                ys.as_ptr(),
+                cs.as_ptr(),
+                ox.as_mut_ptr(),
+                oy.as_mut_ptr(),
+                ov.as_mut_ptr(),
+                ob.as_mut_ptr(),
+            );
+            assert_eq!(n, 3);
+            assert_eq!(ov, [1, 1, 1]);
+            assert_eq!(ob, [1, 0, 0]);
+            approx(ox[0], 0.2);
+            approx(ox[1], 0.2);
+            assert!(ox[2] > 0.7);
+        }
     }
 }
