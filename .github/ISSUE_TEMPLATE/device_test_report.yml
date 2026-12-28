@@ -1,18 +1,18 @@
 name: Device Test Report
-description: Báo cáo kết quả kiểm thử Live Lab trên thiết bị Android hoặc iOS thật
-title: "[Device Test] <Model> - <OS> - <Chặng/Tính năng>"
+description: Report Live Lab test results on a physical Android or iOS device
+title: "[Device Test] <Model> - <OS> - <Stage/Feature>"
 labels: ["device-test", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Cảm ơn bạn đã kiểm thử Live Lab trên thiết bị thật.
-        **Lưu ý:** Không dán LiveKit API key, API secret, JWT token hay thông tin cá nhân vào báo cáo.
+        Thanks for testing Live Lab on real hardware.
+        **Note:** Do not paste LiveKit API keys, API secrets, JWT tokens, or personal data.
 
   - type: dropdown
     id: platform
     attributes:
-      label: Nền tảng
+      label: Platform
       options:
         - Android
         - iOS
@@ -22,68 +22,68 @@ body:
   - type: input
     id: device
     attributes:
-      label: Thiết bị & phiên bản OS
-      placeholder: "Ví dụ: Pixel 7 - Android 15, hoặc iPhone 13 - iOS 18.2"
+      label: Device & OS version
+      placeholder: "e.g. Pixel 7 - Android 15, or iPhone 13 - iOS 18.2"
     validations:
       required: true
 
   - type: input
     id: build_info
     attributes:
-      label: Commit / loại build
-      placeholder: "Ví dụ: 3ec19fd (Release)"
+      label: Commit / build type
+      placeholder: "e.g. 3ec19fd (Release)"
     validations:
       required: true
 
   - type: checkboxes
     id: scenarios
     attributes:
-      label: Các mục đã thử
+      label: Scenarios tested
       options:
-        - label: Xem trước camera và đổi camera trước/sau
-        - label: Phát live lên LiveKit Cloud (Host)
-        - label: Xem live chỉ nhận (Viewer)
-        - label: Filter đen trắng (Chặng 3)
-        - label: Face AR / Kính ảo (Chặng 5)
-        - label: Vệt tay (Chặng 6)
-        - label: Trộn micro và nhạc thử (Chặng 7)
-        - label: Chat và thả tim (Chặng 8/10D)
-        - label: Đổi codec VP8/H.264 hoặc Simulcast (Chặng 10F)
-        - label: Chuyển mạng / ra nền / khóa màn hình / tai nghe (Chặng 10C)
+        - label: Camera preview and front/back camera switch
+        - label: Host live publishing to LiveKit Cloud
+        - label: Viewer-only mode
+        - label: Grayscale filter (Stage 3)
+        - label: Face AR / virtual glasses (Stage 5)
+        - label: Wrist trails (Stage 6)
+        - label: Microphone and test tone mixing (Stage 7)
+        - label: Chat and hearts data channel (Stages 8/10D)
+        - label: VP8/H.264 codec or Simulcast switching (Stage 10F)
+        - label: Network switch / background / lock screen / headset (Stage 10C)
 
   - type: dropdown
     id: codec
     attributes:
-      label: Codec & chế độ
+      label: Codec & mode
       options:
-        - VP8 (1 lớp)
-        - H.264 (1 lớp)
+        - VP8 (single layer)
+        - H.264 (single layer)
         - VP8 + Simulcast
         - H.264 + Simulcast
-        - Không áp dụng / không rõ
+        - N/A or unknown
 
   - type: textarea
     id: metrics
     attributes:
-      label: Số liệu đo được (nếu có)
-      description: Ghi rõ phía Host hay phía Viewer (Mac/Browser/Phone).
+      label: Measured metrics (if available)
+      description: Specify whether values were captured on Host or Viewer (Mac/Browser/Phone).
       placeholder: |
-        - Độ phân giải thực nhận:
-        - FPS trung bình / thấp nhất:
+        - Received resolution:
+        - Average / min FPS:
         - Bitrate (kbps):
         - Jitter (ms) / lost / dropped / freezes:
-        - Nhiệt / pin / thời lượng thử:
+        - Thermal / battery / duration:
 
   - type: textarea
     id: observations
     attributes:
-      label: Kết quả & lỗi gặp phải
-      placeholder: Mô tả ngắn gọn những gì chạy ổn và lỗi gặp phải (ví dụ: đảo màu vệt tay, mất tiếng sau reconnect, nóng máy, crash...).
+      label: Observations & issues
+      placeholder: Briefly describe what worked and any issues encountered (e.g. swapped wrist trails, missing audio after reconnect, overheating, crash).
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Log hoặc ảnh chụp (đã xóa token/secret)
+      label: Logs or screenshots (sanitized)
       render: text

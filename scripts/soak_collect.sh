@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Thu thập định kỳ chỉ số nhiệt, pin, Thermal API và RAM PSS của com.livelab.app.
-# Không ghi serial, IP, SSID hay token vào tệp CSV.
-# Dùng: ./scripts/soak_collect.sh [interval_sec=30] [samples=60] [output.csv]
+# Periodically collects battery, temperature, Thermal API, and RAM PSS metrics for com.livelab.app.
+# Never writes serial, IP, SSID, or tokens to CSV.
+# Usage: ./scripts/soak_collect.sh [interval_sec=30] [samples=60] [output.csv]
 
 set -euo pipefail
 

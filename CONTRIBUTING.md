@@ -1,31 +1,31 @@
-# Hướng dẫn đóng góp cho Live Lab
+# Contributing to Live Lab
 
-Cảm ơn bạn đã quan tâm kiểm thử và cải tiến Live Lab. Dự án ưu tiên **ổn định trên thiết bị thật**, **số liệu trung thực** và **bảo vệ quyền riêng tư mặc định**.
+Thank you for helping test and improve Live Lab. This project prioritizes **real-device stability**, **honest measurements**, and **privacy by default**.
 
-## 1. Báo cáo kết quả kiểm thử thiết bị
+## 1. Submitting Device Test Reports
 
-Nếu bạn có điện thoại Android hoặc iPhone thật, hãy mở Issue bằng mẫu **Device Test Report**. Mỗi báo cáo cần ghi rõ:
-- Dòng máy, phiên bản hệ điều hành, chip/RAM nếu biết.
-- Phiên bản/commit đã build (Debug hay Release).
-- Cấu hình đã thử (`VP8` / `H.264`, `Simulcast`, hiệu ứng `Đen trắng` / `AR` / `Vệt tay`, `Host` / `Viewer`).
-- Kết quả quan sát được, FPS/bitrate/dropped/lost nếu có, và log lỗi (đã xóa sạch token, URL riêng hoặc thông tin cá nhân).
+If you have an Android phone or iPhone, open an issue using the **Device Test Report** template. Include:
+- Device model, OS version, and SoC/RAM if known.
+- Commit hash and build type (Debug or Release).
+- Configuration tested (`VP8` / `H.264`, `Simulcast`, `Grayscale` / `AR` / `Wrist trail`, `Host` / `Viewer`).
+- Observed behavior, FPS/bitrate/dropped/lost metrics if available, and sanitized logs (no tokens, private URLs, or personal data).
 
-## 2. Quy tắc bảo mật bắt buộc
+## 2. Security Rules
 
-- **Không bao giờ** commit, dán vào Issue/PR, hoặc chụp ảnh để lộ:
-  - LiveKit API key / API secret
-  - JWT token phòng live
-  - Keystore, chứng chỉ ký, `local.properties`, `.env`
-- Chỉ bật **Development Token Server** khi thử kín và **tắt ngay** sau khi thử xong.
-- Không bật lưu hình ảnh, âm thanh hoặc tọa độ nhận diện theo mặc định.
+- **Never** commit, paste into issues/PRs, or expose in screenshots:
+  - LiveKit API keys or API secrets
+  - Room JWT tokens
+  - Keystores, signing certificates, `local.properties`, or `.env` files
+- Only enable **Development Token Server** during closed tests and **turn it off immediately** afterward.
+- Do not enable saving video, audio, or landmark coordinates by default.
 
-## 3. Thiết lập và kiểm tra trước khi mở PR
+## 3. Verification Before Opening a PR
 
 ### Rust (`motion-core`)
 ```sh
 cargo test --manifest-path rust/Cargo.toml -p motion-core
 ```
-Nếu thay đổi C ABI hoặc mã `motion-core` dùng cho iOS, đóng gói lại XCFramework:
+If you change the C ABI or `motion-core` code used by iOS, rebuild the XCFramework:
 ```sh
 scripts/build_ios_motion_xcframework.sh
 ```
@@ -36,7 +36,7 @@ scripts/build_ios_motion_xcframework.sh
 ./gradlew :app:lintDebug
 ./gradlew :app:assembleDebug
 ```
-Nếu sửa mã native Android, kiểm tra thêm bản release và căn chỉnh trang nhớ 16 KB.
+For Android native changes, also verify the release build and 16 KB ELF page alignment.
 
 ### iOS
 ```sh
@@ -48,12 +48,12 @@ xcodebuild -project ios/LiveLab.xcodeproj -scheme LiveLab \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-## 4. Quy ước Pull Request
+## 4. Pull Request Guidelines
 
-- Giữ PR gọn, mỗi PR giải quyết **một vấn đề hoặc một chặng** cụ thể.
-- Ghi rõ:
-  - Hành vi trước và sau thay đổi.
-  - Phép thử đã chạy (unit test, simulator, hay máy thật nào).
-  - Phần nào **chưa** kiểm chứng được (ví dụ: thiếu iPhone/Android thật, chưa đo 30 phút).
-- Không trộn suy đoán thành số liệu thực đo. Không suy rộng kết quả Android sang iOS hoặc ngược lại.
-- Tái sử dụng mã sẵn có, API nền tảng và SDK trước khi thêm thư viện mới; nếu thêm phụ thuộc hoặc model ngoài, nêu rõ giấy phép (LICENSE/NOTICE) và kích thước tăng thêm.
+- Keep pull requests focused: one fix, experiment, or milestone per PR.
+- Clearly state:
+  - Behavior before and after the change.
+  - Tests executed (unit tests, simulator, or exact physical device).
+  - What remains **unverified** (e.g., missing physical device or no 30-minute soak yet).
+- Do not mix estimates or targets with measured results. Do not extrapolate Android results to iOS or vice versa.
+- Reuse existing code, platform APIs, and SDKs before adding dependencies. If adding a dependency or model bundle, state its license (`LICENSE`/`NOTICE`) and bundle size impact.
