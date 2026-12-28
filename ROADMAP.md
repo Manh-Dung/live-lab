@@ -653,7 +653,11 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
   - UI ở trạng thái `Sẵn sàng` (`Host (Phát)`): chọn `H.264`, bật cả 3 toggle `Simulcast`, `Dynacast`, `Adaptive Stream` -> ẩn khi chuyển `Viewer (Xem)` hoặc khi `Đang xem trước` / `Đang phát trực tiếp`, giữ nguyên sau khi quay lại `Host (Phát)` hoặc bấm `Dừng`.
   - Mac observer nhận track `TR_VCG6ZdACh25p9g`: **`simulcasted: true`**, codec thực nhận **`video/H264`**, tăng từ `180×320` lên **`720×1280`**, `frames: 12 -> 68 -> 129 -> 189` (~`30 FPS`), `dropped=0`, `lost=0`, `freezes=0`.
   - **Đối chiếu lượt `VP8` riêng (1 lớp, `live-lab-ios-10f-vp8`, track `TR_VCvZREQDNA2psM`, ngày 29/12/2026):** **`simulcasted: false`**, codec thực nhận **`video/VP8`**, giữ thẳng **`720×1280`** ngay từ khung đầu, **`29,95–29,97 FPS`**, bitrate **`1632,6–1721,4 kbps`**, jitter **`1,0–4,0 ms`**, `dropped=0`, `lost=0`, `freezes=0`.
-  - Chưa đo hạ băng thông/đổi lớp Simulcast theo tải mạng trên iOS.
+  - **Kiểm chứng đổi lớp Simulcast từ SFU (`live-lab-ios-10f-sim`, `VP8 + Simulcast + Dynacast + Adaptive Stream`, `TR_VCNDDhdZuXtjFq`, `simulcasted: true`, ngày 29/12/2026):** dùng `pub.set_video_quality(...)` phía Mac observer:
+    - `VIDEO_QUALITY_LOW`: **`180×320`**, **`14,98–15,48 FPS`**, **`103,4–168,9 kbps`**, jitter `1,0–11,0 ms`, `dropped=0`, `lost=0`.
+    - `VIDEO_QUALITY_MEDIUM`: chuyển trong `< 2 s` lên **`360×640`**, **`19,97–19,98 FPS`**, **`412,2–480,8 kbps`**, jitter `3,0–8,0 ms`, `dropped=0`, `lost=0`.
+    - `VIDEO_QUALITY_HIGH`: chuyển trong `< 2 s` lên **`720×1280`**, **`29,96–30,47 FPS`**, **`1682,6–1783,0 kbps`**, jitter `3,0–4,0 ms`, `dropped=0`, `lost=0`.
+    - Tổng thể `freezes` giữ nguyên `1` (lúc khởi tạo, **không tăng** khi chuyển lớp). *(Ghi chú: ở cửa sổ `HIGH_1` đầu phiên, luồng vẫn đang ở lớp ramp `180×320 @ ~15 FPS / 56–77 kbps` trước khi lên `HIGH_2`.)*
 
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 
