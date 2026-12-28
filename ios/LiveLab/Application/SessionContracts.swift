@@ -22,6 +22,7 @@ protocol LiveSession: AnyObject {
     func switchCamera(id: UUID, facing: CameraFacing) async throws
     func setAudioMuted(id: UUID, muted: Bool) async throws
     func setGrayscaleIntensity(_ value: Double)
+    func setFaceOverlayMode(_ mode: FaceOverlayMode)
     func interrupt(id: UUID) async
     func close(id: UUID) async
 }

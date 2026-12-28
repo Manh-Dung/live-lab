@@ -22,6 +22,12 @@ enum SessionSource: Equatable {
     case simulatorTest
 }
 
+enum FaceOverlayMode: String, CaseIterable, Equatable {
+    case off
+    case landmarks
+    case glasses
+}
+
 enum MediaPermission {
     case camera
     case microphone
@@ -71,6 +77,7 @@ struct LiveSessionState: Equatable {
     var source: SessionSource = .device
     var audioMuted = false
     var grayscaleIntensity: Double = 0
+    var faceOverlayMode: FaceOverlayMode = .off
     var controlInProgress = false
     var failure: SessionFailure?
 

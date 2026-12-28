@@ -96,6 +96,11 @@ final class LiveSessionCoordinator {
         session.setGrayscaleIntensity(clamped)
     }
 
+    func setFaceOverlayMode(_ mode: FaceOverlayMode) {
+        state.faceOverlayMode = mode
+        session.setFaceOverlayMode(mode)
+    }
+
     func stop() {
         end()
     }

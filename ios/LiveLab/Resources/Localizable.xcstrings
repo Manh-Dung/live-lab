@@ -181,6 +181,46 @@
         }
       }
     },
+    "effect.ar": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiệu ứng mặt"
+          }
+        }
+      }
+    },
+    "effect.ar.glasses": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kính ảo"
+          }
+        }
+      }
+    },
+    "effect.ar.landmarks": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm mốc"
+          }
+        }
+      }
+    },
+    "effect.ar.off": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt AR"
+          }
+        }
+      }
+    },
     "effect.grayscale": {
       "localizations": {
         "vi": {

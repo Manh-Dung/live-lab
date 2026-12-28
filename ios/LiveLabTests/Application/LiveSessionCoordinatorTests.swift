@@ -223,6 +223,16 @@ struct LiveSessionCoordinatorTests {
         #expect(transport.grayscaleValues == [0, 0.6, 1])
     }
 
+    @Test func faceOverlayModeUpdatesStateAndForwardsToSession() {
+        coordinator.setFaceOverlayMode(.landmarks)
+        #expect(coordinator.state.faceOverlayMode == .landmarks)
+        coordinator.setFaceOverlayMode(.glasses)
+        #expect(coordinator.state.faceOverlayMode == .glasses)
+        coordinator.setFaceOverlayMode(.off)
+        #expect(coordinator.state.faceOverlayMode == .off)
+        #expect(transport.faceModes == [.landmarks, .glasses, .off])
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -263,6 +273,7 @@ struct LiveSessionCoordinatorTests {
         var closedIDs: [UUID] = []
         var muteCommands: [Bool] = []
         var grayscaleValues: [Double] = []
+        var faceModes: [FaceOverlayMode] = []
         var cameraChanges: [(id: UUID, facing: CameraFacing)] = []
         var publishStatus: TransportStatus = .live(audioMuted: false)
         var suspendPublish = false
@@ -290,6 +301,7 @@ struct LiveSessionCoordinatorTests {
         func switchCamera(id: UUID, facing: CameraFacing) async throws { cameraChanges.append((id, facing)) }
         func setAudioMuted(id: UUID, muted: Bool) async throws { muteCommands.append(muted) }
         func setGrayscaleIntensity(_ value: Double) { grayscaleValues.append(value) }
+        func setFaceOverlayMode(_ mode: FaceOverlayMode) { faceModes.append(mode) }
         func interrupt(id: UUID) async { interruptedIDs.append(id) }
         func close(id: UUID) async { closedIDs.append(id) }
     }

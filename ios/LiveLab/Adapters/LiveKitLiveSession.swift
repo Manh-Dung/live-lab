@@ -178,6 +178,10 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         videoProcessor.setIntensity(value)
     }
 
+    func setFaceOverlayMode(_ mode: FaceOverlayMode) {
+        videoProcessor.setFaceOverlayMode(mode)
+    }
+
     func interrupt(id: UUID) async {
         guard let attempt, attempt.id == id else { return }
         attempt.interrupted = true

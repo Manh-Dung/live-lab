@@ -150,6 +150,16 @@ struct LiveKitLiveSessionTests {
         processor.reset()
     }
 
+    @Test func faceOverlayFadeHoldsThenFadesToZero() {
+        let detected: UInt64 = 1_000_000_000
+        #expect(FaceOverlayAnalyzer.fadeAlpha(nowNs: detected, detectedAtNs: detected) == 1)
+        #expect(FaceOverlayAnalyzer.fadeAlpha(nowNs: detected + 150_000_000, detectedAtNs: detected) == 1)
+        let mid = FaceOverlayAnalyzer.fadeAlpha(nowNs: detected + 325_000_000, detectedAtNs: detected)
+        #expect(abs(mid - 0.5) < 0.01)
+        #expect(FaceOverlayAnalyzer.fadeAlpha(nowNs: detected + 500_000_000, detectedAtNs: detected) == 0)
+        #expect(FaceOverlayAnalyzer.fadeAlpha(nowNs: detected + 900_000_000, detectedAtNs: detected) == 0)
+    }
+
     private func startPublishing(
         _ coordinator: LiveSessionCoordinator,
         session: LiveKitLiveSession

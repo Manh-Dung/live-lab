@@ -163,6 +163,19 @@ struct LiveLabScreen<Preview: View>: View {
                 in: 0...1
             )
             .disabled(!model.state.canAdjustEffects)
+            Picker(
+                "effect.ar",
+                selection: Binding(
+                    get: { model.state.faceOverlayMode },
+                    set: { model.setFaceOverlayMode($0) }
+                )
+            ) {
+                Text("effect.ar.off").tag(FaceOverlayMode.off)
+                Text("effect.ar.landmarks").tag(FaceOverlayMode.landmarks)
+                Text("effect.ar.glasses").tag(FaceOverlayMode.glasses)
+            }
+            .pickerStyle(.segmented)
+            .disabled(!model.state.canAdjustEffects)
         }
     }
 
