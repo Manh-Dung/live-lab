@@ -190,6 +190,7 @@ private extension SessionFailure {
         case .preview: source == .simulatorTest ? "failure.testPreview" : "failure.preview"
         case .connection: "failure.connection"
         case .publish: source == .simulatorTest ? "failure.testPublish" : "failure.publish"
+        case .missingTracksAfterReconnect: source == .simulatorTest ? "failure.testMissingTracksAfterReconnect" : "failure.missingTracksAfterReconnect"
         case .connectionLost: "failure.connectionLost"
         case .cameraSwitch: "failure.cameraSwitch"
         case .microphoneControl: "failure.microphoneControl"

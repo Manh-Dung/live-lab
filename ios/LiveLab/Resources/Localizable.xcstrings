@@ -241,12 +241,32 @@
         }
       }
     },
+    "failure.missingTracksAfterReconnect": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên đã dừng vì kết nối lại không đủ track camera và micro. Hãy bắt đầu phát lại."
+          }
+        }
+      }
+    },
     "failure.publish": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Không phát được đủ camera và micro. Kiểm tra quyền phát của token."
+          }
+        }
+      }
+    },
+    "failure.testMissingTracksAfterReconnect": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên thử đã dừng vì kết nối lại không đủ track hình và tiếng. Hãy bắt đầu phát lại."
           }
         }
       }

@@ -35,6 +35,7 @@ enum SessionFailure: Error, Equatable {
     case preview
     case connection
     case publish
+    case missingTracksAfterReconnect
     case connectionLost
     case cameraSwitch
     case microphoneControl

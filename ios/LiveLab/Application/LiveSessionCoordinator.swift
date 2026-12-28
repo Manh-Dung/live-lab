@@ -149,7 +149,7 @@ final class LiveSessionCoordinator {
         case .disconnected:
             end(failure: .connectionLost)
         case .missingTracks:
-            end(failure: .publish)
+            end(failure: state.phase == .connecting ? .publish : .missingTracksAfterReconnect)
         }
     }
 

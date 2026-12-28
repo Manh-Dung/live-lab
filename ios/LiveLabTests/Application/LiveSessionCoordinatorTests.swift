@@ -152,7 +152,7 @@ struct LiveSessionCoordinatorTests {
 
         transport.onStatus?(id, .missingTracks)
         try await waitUntil { coordinator.state.phase == .idle }
-        #expect(coordinator.state.failure == .publish)
+        #expect(coordinator.state.failure == .missingTracksAfterReconnect)
         #expect(transport.closedIDs == [id])
     }
 
