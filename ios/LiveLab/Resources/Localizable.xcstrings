@@ -261,6 +261,56 @@
         }
       }
     },
+    "interaction.heart": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thả tim"
+          }
+        }
+      }
+    },
+    "interaction.placeholder": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tin nhắn thử"
+          }
+        }
+      }
+    },
+    "interaction.retry": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại"
+          }
+        }
+      }
+    },
+    "interaction.send": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi"
+          }
+        }
+      }
+    },
+    "interaction.sending": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang gửi"
+          }
+        }
+      }
+    },
     "failure.interrupted": {
       "localizations": {
         "vi": {

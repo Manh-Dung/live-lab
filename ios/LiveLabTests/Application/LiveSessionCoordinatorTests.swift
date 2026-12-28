@@ -245,6 +245,62 @@ struct LiveSessionCoordinatorTests {
         #expect(transport.audioMixes[1].mic == 0.4 && transport.audioMixes[1].music == 0.7)
     }
 
+    @Test func interactionPolicyDeduplicatesCapsAndExpiresSilently() {
+        let policy = InteractionPolicy(maxSeenIds: 256, maxMessages: 6, messageTtlMs: 30_000)
+        let sid = UUID()
+        var state = InteractionState()
+
+        let heart = RoomInteraction(id: "h1", kind: .heart, sender: "viewer", timestampMs: 1_000, sessionId: sid, count: 3)
+        state = policy.applyIncoming(current: state, event: heart, nowMs: 1_000, activeSessionId: sid)
+        state = policy.applyIncoming(current: state, event: heart, nowMs: 1_010, activeSessionId: sid)
+        #expect(state.heartCount == 3)
+        #expect(state.droppedDuplicates == 1)
+
+        // Different sender with same id must count separately.
+        let heart2 = RoomInteraction(id: "h1", kind: .heart, sender: "viewer2", timestampMs: 1_020, sessionId: sid, count: 2)
+        state = policy.applyIncoming(current: state, event: heart2, nowMs: 1_020, activeSessionId: sid)
+        #expect(state.heartCount == 5)
+
+        // Cap at 6 visible chat messages and expire after 30 s.
+        for i in 0..<8 {
+            let msg = RoomInteraction(id: "m\(i)", kind: .chat, sender: "viewer", text: "msg \(i)", timestampMs: Int64(2_000 + i), sessionId: sid)
+            state = policy.applyIncoming(current: state, event: msg, nowMs: Int64(2_000 + i), activeSessionId: sid)
+        }
+        #expect(state.messages.count == 6)
+        #expect(state.messages.first?.id == "m2")
+        state = policy.pruneExpired(state, nowMs: 33_000)
+        #expect(state.messages.isEmpty)
+    }
+
+    @Test func interactionPolicyThrottlesTwentyHeartTapsPerSecond() {
+        let policy = InteractionPolicy(heartCooldownMs: 250)
+        for _ in 0..<20 {
+            _ = policy.recordHeartTap()
+        }
+        var flushed = 0
+        var total = 0
+        for t in stride(from: Int64(0), to: 1_000, by: 50) {
+            let delta = policy.takePendingHearts(nowMs: t)
+            if delta > 0 {
+                flushed += 1
+                total += delta
+            }
+        }
+        #expect(flushed <= 4)
+        #expect(total == 20)
+    }
+
+    @Test func interactionWireValidatesVersionSenderAndCount() throws {
+        let sid = UUID()
+        let encoded = try #require(InteractionWire.encode(id: "c1", kind: .chat, text: "hello", count: 1))
+        #expect(InteractionWire.decode(data: encoded, sender: "", sessionId: sid, nowMs: 10) == nil)
+        let decoded = try #require(InteractionWire.decode(data: encoded, sender: "viewer-a", sessionId: sid, nowMs: 10))
+        #expect(decoded.sender == "viewer-a")
+        #expect(decoded.text == "hello")
+        let badCount = try #require(InteractionWire.encode(id: "h1", kind: .heart, count: 999))
+        #expect(InteractionWire.decode(data: badCount, sender: "viewer-a", sessionId: sid, nowMs: 10) == nil)
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -278,6 +334,7 @@ struct LiveSessionCoordinatorTests {
 
     private final class Transport: LiveSession {
         var onStatus: ((UUID, TransportStatus) -> Void)?
+        var onInteractionData: ((UUID, Data, String) -> Void)?
         var previewIDs: [UUID] = []
         var previewSources: [SessionSource] = []
         var publishIDs: [UUID] = []
@@ -287,6 +344,7 @@ struct LiveSessionCoordinatorTests {
         var grayscaleValues: [Double] = []
         var faceModes: [FaceOverlayMode] = []
         var audioMixes: [(mic: Double, music: Double)] = []
+        var sentInteractions: [(data: Data, reliable: Bool)] = []
         var cameraChanges: [(id: UUID, facing: CameraFacing)] = []
         var publishStatus: TransportStatus = .live(audioMuted: false)
         var suspendPublish = false
@@ -316,6 +374,7 @@ struct LiveSessionCoordinatorTests {
         func setGrayscaleIntensity(_ value: Double) { grayscaleValues.append(value) }
         func setFaceOverlayMode(_ mode: FaceOverlayMode) { faceModes.append(mode) }
         func setAudioMix(micGain: Double, musicGain: Double) { audioMixes.append((micGain, musicGain)) }
+        func sendInteraction(id: UUID, data: Data, reliable: Bool) async throws { sentInteractions.append((data, reliable)) }
         func interrupt(id: UUID) async { interruptedIDs.append(id) }
         func close(id: UUID) async { closedIDs.append(id) }
     }

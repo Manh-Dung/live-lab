@@ -16,6 +16,7 @@ protocol SessionAccess {
 @MainActor
 protocol LiveSession: AnyObject {
     var onStatus: ((UUID, TransportStatus) -> Void)? { get set }
+    var onInteractionData: ((UUID, Data, String) -> Void)? { get set }
 
     func startPreview(id: UUID, facing: CameraFacing, source: SessionSource) async throws
     func connectAndPublish(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus
@@ -24,6 +25,7 @@ protocol LiveSession: AnyObject {
     func setGrayscaleIntensity(_ value: Double)
     func setFaceOverlayMode(_ mode: FaceOverlayMode)
     func setAudioMix(micGain: Double, musicGain: Double)
+    func sendInteraction(id: UUID, data: Data, reliable: Bool) async throws
     func interrupt(id: UUID) async
     func close(id: UUID) async
 }

@@ -4,13 +4,20 @@ import Foundation
 final class LiveSessionCoordinator {
     private let access: any SessionAccess
     private let session: any LiveSession
+    private let interactionPolicy = InteractionPolicy()
     private var sessionID: UUID?
     private var operation: Task<Void, Never>?
+    private var heartFlushTask: Task<Void, Never>?
+    private var expiryTask: Task<Void, Never>?
     private var microphoneAuthorized = false
 
     var onStateChange: ((LiveSessionState) -> Void)?
+    var onInteractionStateChange: ((InteractionState) -> Void)?
     private(set) var state = LiveSessionState() {
         didSet { onStateChange?(state) }
+    }
+    private(set) var interactionState = InteractionState() {
+        didSet { onInteractionStateChange?(interactionState) }
     }
 
     init(access: any SessionAccess, session: any LiveSession) {
@@ -18,6 +25,9 @@ final class LiveSessionCoordinator {
         self.session = session
         session.onStatus = { [weak self] id, status in
             self?.handleTransportStatus(status, id: id)
+        }
+        session.onInteractionData = { [weak self] id, data, sender in
+            self?.handleIncomingInteraction(id: id, data: data, sender: sender)
         }
     }
 
@@ -109,6 +119,50 @@ final class LiveSessionCoordinator {
         session.setAudioMix(micGain: clampedMic, musicGain: clampedMusic)
     }
 
+    func tapHeart() {
+        guard state.phase == .live, let id = sessionID else { return }
+        _ = interactionPolicy.recordHeartTap()
+        interactionState.heartCount += 1
+        scheduleHeartFlush(id: id)
+    }
+
+    func sendChat(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard state.phase == .live, !trimmed.isEmpty, let id = sessionID else { return }
+        let now = Self.monotonicNowMs()
+        guard interactionPolicy.canSend(kind: .chat, nowMs: now) else { return }
+        let messageId = UUID().uuidString
+        let bounded = String(trimmed.prefix(InteractionPolicy.maxTextLength))
+        let message = RoomInteraction(
+            id: messageId,
+            kind: .chat,
+            sender: "host",
+            text: bounded,
+            timestampMs: now,
+            sessionId: id,
+            count: 1,
+            delivery: .sending
+        )
+        interactionState = interactionPolicy.applyIncoming(
+            current: interactionState,
+            event: message,
+            nowMs: now,
+            activeSessionId: id
+        )
+        scheduleExpiry(id: id)
+        transmitChat(id: id, message: message)
+    }
+
+    func retryChat(messageId: String) {
+        guard state.phase == .live, let id = sessionID,
+              let index = interactionState.messages.firstIndex(where: { $0.id == messageId && $0.delivery == .failed })
+        else { return }
+        var retried = interactionState.messages[index]
+        retried.delivery = .sending
+        interactionState.messages[index] = retried
+        transmitChat(id: id, message: retried)
+    }
+
     func stop() {
         end()
     }
@@ -172,10 +226,103 @@ final class LiveSessionCoordinator {
         }
     }
 
+    private func handleIncomingInteraction(id: UUID, data: Data, sender: String) {
+        guard sessionID == id else { return }
+        let now = Self.monotonicNowMs()
+        guard let event = InteractionWire.decode(data: data, sender: sender, sessionId: id, nowMs: now) else {
+            interactionState.droppedInvalid += 1
+            return
+        }
+        interactionState = interactionPolicy.applyIncoming(
+            current: interactionState,
+            event: event,
+            nowMs: now,
+            activeSessionId: id
+        )
+        if event.kind == .chat {
+            scheduleExpiry(id: id)
+        }
+    }
+
+    private func transmitChat(id: UUID, message: RoomInteraction) {
+        guard let payload = InteractionWire.encode(id: message.id, kind: .chat, text: message.text, count: 1) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let delivery: MessageDelivery
+            do {
+                try await self.session.sendInteraction(id: id, data: payload, reliable: true)
+                delivery = .sent
+            } catch {
+                delivery = .failed
+            }
+            guard self.sessionID == id,
+                  let idx = self.interactionState.messages.firstIndex(where: { $0.id == message.id })
+            else { return }
+            self.interactionState.messages[idx].delivery = delivery
+        }
+    }
+
+    private func scheduleHeartFlush(id: UUID) {
+        guard heartFlushTask == nil else { return }
+        let now = Self.monotonicNowMs()
+        if let delta = Optional(interactionPolicy.takePendingHearts(nowMs: now)), delta > 0 {
+            sendHeartDelta(id: id, delta: delta)
+        }
+        guard let delayMs = interactionPolicy.nextHeartFlushDelayMs(nowMs: now) else { return }
+        heartFlushTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(max(1, delayMs)))
+            guard let self, !Task.isCancelled, self.sessionID == id else {
+                self?.heartFlushTask = nil
+                return
+            }
+            self.heartFlushTask = nil
+            let delta = self.interactionPolicy.takePendingHearts(nowMs: Self.monotonicNowMs())
+            if delta > 0 {
+                self.sendHeartDelta(id: id, delta: delta)
+            }
+            if self.interactionPolicy.nextHeartFlushDelayMs(nowMs: Self.monotonicNowMs()) != nil {
+                self.scheduleHeartFlush(id: id)
+            }
+        }
+    }
+
+    private func sendHeartDelta(id: UUID, delta: Int) {
+        guard let payload = InteractionWire.encode(id: UUID().uuidString, kind: .heart, count: delta) else { return }
+        Task { [weak self] in
+            try? await self?.session.sendInteraction(id: id, data: payload, reliable: false)
+        }
+    }
+
+    private func scheduleExpiry(id: UUID) {
+        expiryTask?.cancel()
+        expiryTask = nil
+        let now = Self.monotonicNowMs()
+        guard let delayMs = interactionPolicy.nextExpiryDelayMs(interactionState, nowMs: now) else { return }
+        expiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(max(1, delayMs)))
+            guard let self, !Task.isCancelled, self.sessionID == id else { return }
+            self.interactionState = self.interactionPolicy.pruneExpired(
+                self.interactionState,
+                nowMs: Self.monotonicNowMs()
+            )
+            self.scheduleExpiry(id: id)
+        }
+    }
+
+    private static func monotonicNowMs() -> Int64 {
+        Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
+    }
+
     private func end(failure: SessionFailure? = nil) {
         guard let id = sessionID else { return }
         sessionID = nil
         microphoneAuthorized = false
+        heartFlushTask?.cancel()
+        heartFlushTask = nil
+        expiryTask?.cancel()
+        expiryTask = nil
+        interactionPolicy.reset()
+        interactionState = InteractionState()
         let pending = operation
         operation = nil
         pending?.cancel()

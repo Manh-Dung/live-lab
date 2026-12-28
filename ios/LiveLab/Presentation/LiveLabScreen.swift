@@ -7,6 +7,7 @@ struct LiveLabScreen<Preview: View>: View {
     @Environment(\.openURL) private var openURL
     @State private var serverURL = ""
     @State private var token = ""
+    @State private var chatDraft = ""
     @FocusState private var editingCredentials: Bool
 
     var body: some View {
@@ -124,6 +125,7 @@ struct LiveLabScreen<Preview: View>: View {
                 .disabled(!model.state.canToggleAudio)
             }
             grayscaleControl
+            interactionPanel
             stopButton
         case .stopping:
             ProgressView()
@@ -207,6 +209,51 @@ struct LiveLabScreen<Preview: View>: View {
                     .foregroundStyle(.secondary)
             }
             Slider(value: value, in: 0...1)
+        }
+    }
+
+    private var interactionPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("interaction.placeholder", text: $chatDraft)
+                    .textFieldStyle(.roundedBorder)
+                Button("interaction.send") {
+                    model.sendChat(chatDraft)
+                    chatDraft = ""
+                }
+                .buttonStyle(.bordered)
+                .disabled(chatDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button {
+                    model.tapHeart()
+                } label: {
+                    Text(verbatim: "\(model.interactionState.heartCount)")
+                    Image(systemName: "heart.fill")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(Text("interaction.heart"))
+            }
+            if !model.interactionState.messages.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(model.interactionState.messages) { msg in
+                        HStack(spacing: 6) {
+                            Text("\(msg.sender): \(msg.text)")
+                                .font(.footnote)
+                                .lineLimit(2)
+                            Spacer()
+                            if msg.delivery == .sending {
+                                Text("interaction.sending")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if msg.delivery == .failed {
+                                Button("interaction.retry") {
+                                    model.retryChat(messageId: msg.id)
+                                }
+                                .font(.caption2)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

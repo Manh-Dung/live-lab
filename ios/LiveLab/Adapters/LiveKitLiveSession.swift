@@ -58,6 +58,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
     private let audioMixer = AudioMixerProcessor()
     private var attempt: Attempt?
     var onStatus: ((UUID, TransportStatus) -> Void)?
+    var onInteractionData: ((UUID, Data, String) -> Void)?
     let preview = LiveKitPreviewSource()
 
     init(roomOperations: RoomOperations = .live) {
@@ -191,6 +192,15 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         audioMixer.setMix(micGain: micGain, musicGain: musicGain)
     }
 
+    func sendInteraction(id: UUID, data: Data, reliable: Bool) async throws {
+        let attempt = try activeAttempt(id)
+        guard let room = attempt.room else { throw SessionFailure.connectionLost }
+        try await room.localParticipant.publish(
+            data: data,
+            options: DataPublishOptions(topic: InteractionWire.topic, reliable: reliable)
+        )
+    }
+
     func interrupt(id: UUID) async {
         guard let attempt, attempt.id == id else { return }
         attempt.interrupted = true
@@ -237,6 +247,23 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
             attempt.reconcileTask?.cancel()
             attempt.reconnecting = true
             self.onStatus?(attempt.id, .reconnecting)
+        }
+    }
+
+    nonisolated func room(
+        _ room: Room,
+        participant: RemoteParticipant?,
+        didReceiveData data: Data,
+        forTopic topic: String,
+        encryptionType _: EncryptionType
+    ) {
+        guard topic == InteractionWire.topic,
+              let sender = participant?.identity?.stringValue,
+              !sender.isEmpty
+        else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let attempt = self.publishedAttempt(in: room) else { return }
+            self.onInteractionData?(attempt.id, data, sender)
         }
     }
 

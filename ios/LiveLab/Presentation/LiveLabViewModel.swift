@@ -5,12 +5,17 @@ import Observation
 final class LiveLabViewModel {
     private let coordinator: LiveSessionCoordinator
     private(set) var state: LiveSessionState
+    private(set) var interactionState: InteractionState
 
     init(coordinator: LiveSessionCoordinator) {
         self.coordinator = coordinator
         state = coordinator.state
+        interactionState = coordinator.interactionState
         coordinator.onStateChange = { [weak self] state in
             self?.state = state
+        }
+        coordinator.onInteractionStateChange = { [weak self] interactionState in
+            self?.interactionState = interactionState
         }
     }
 
@@ -23,6 +28,9 @@ final class LiveLabViewModel {
     func setGrayscaleIntensity(_ value: Double) { coordinator.setGrayscaleIntensity(value) }
     func setFaceOverlayMode(_ mode: FaceOverlayMode) { coordinator.setFaceOverlayMode(mode) }
     func setAudioMix(micGain: Double, musicGain: Double) { coordinator.setAudioMix(micGain: micGain, musicGain: musicGain) }
+    func tapHeart() { coordinator.tapHeart() }
+    func sendChat(_ text: String) { coordinator.sendChat(text) }
+    func retryChat(messageId: String) { coordinator.retryChat(messageId: messageId) }
     func stop() { coordinator.stop() }
     func interrupt() { coordinator.interrupt() }
     func checkPermissions() { coordinator.checkPermissions() }
