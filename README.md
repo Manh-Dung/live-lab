@@ -112,4 +112,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request or test re
 
 ## License
 
-`rust/motion-core` is licensed under **Apache-2.0**. A root-level `LICENSE` file for the entire repository has not been added yet.
+This repository is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) for details.
