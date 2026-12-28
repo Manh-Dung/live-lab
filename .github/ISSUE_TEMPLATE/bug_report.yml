@@ -1,0 +1,53 @@
+name: Bug Report
+description: Báo lỗi phần mềm hoặc hồi quy trong Live Lab
+title: "[Bug] <Mô tả ngắn>"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Lưu ý:** Không dán LiveKit API key, API secret hoặc JWT token vào Issue.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Khu vực lỗi
+      options:
+        - Android
+        - iOS
+        - Rust (motion-core / motion-jni)
+        - Scripts / Build / Docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Kết quả mong đợi và thực tế
+      validations:
+        required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Môi trường (commit, thiết bị, OS, Xcode/Gradle)
+      placeholder: "Ví dụ: 3ec19fd, iPhone 11, iOS 18.5, Xcode 27.1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log liên quan (đã ẩn bí mật)
+      render: text

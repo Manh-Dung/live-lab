@@ -1,0 +1,89 @@
+name: Device Test Report
+description: Báo cáo kết quả kiểm thử Live Lab trên thiết bị Android hoặc iOS thật
+title: "[Device Test] <Model> - <OS> - <Chặng/Tính năng>"
+labels: ["device-test", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã kiểm thử Live Lab trên thiết bị thật.
+        **Lưu ý:** Không dán LiveKit API key, API secret, JWT token hay thông tin cá nhân vào báo cáo.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Nền tảng
+      options:
+        - Android
+        - iOS
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Thiết bị & phiên bản OS
+      placeholder: "Ví dụ: Pixel 7 - Android 15, hoặc iPhone 13 - iOS 18.2"
+    validations:
+      required: true
+
+  - type: input
+    id: build_info
+    attributes:
+      label: Commit / loại build
+      placeholder: "Ví dụ: 3ec19fd (Release)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: scenarios
+    attributes:
+      label: Các mục đã thử
+      options:
+        - label: Xem trước camera và đổi camera trước/sau
+        - label: Phát live lên LiveKit Cloud (Host)
+        - label: Xem live chỉ nhận (Viewer)
+        - label: Filter đen trắng (Chặng 3)
+        - label: Face AR / Kính ảo (Chặng 5)
+        - label: Vệt tay (Chặng 6)
+        - label: Trộn micro và nhạc thử (Chặng 7)
+        - label: Chat và thả tim (Chặng 8/10D)
+        - label: Đổi codec VP8/H.264 hoặc Simulcast (Chặng 10F)
+        - label: Chuyển mạng / ra nền / khóa màn hình / tai nghe (Chặng 10C)
+
+  - type: dropdown
+    id: codec
+    attributes:
+      label: Codec & chế độ
+      options:
+        - VP8 (1 lớp)
+        - H.264 (1 lớp)
+        - VP8 + Simulcast
+        - H.264 + Simulcast
+        - Không áp dụng / không rõ
+
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Số liệu đo được (nếu có)
+      description: Ghi rõ phía Host hay phía Viewer (Mac/Browser/Phone).
+      placeholder: |
+        - Độ phân giải thực nhận:
+        - FPS trung bình / thấp nhất:
+        - Bitrate (kbps):
+        - Jitter (ms) / lost / dropped / freezes:
+        - Nhiệt / pin / thời lượng thử:
+
+  - type: textarea
+    id: observations
+    attributes:
+      label: Kết quả & lỗi gặp phải
+      placeholder: Mô tả ngắn gọn những gì chạy ổn và lỗi gặp phải (ví dụ: đảo màu vệt tay, mất tiếng sau reconnect, nóng máy, crash...).
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log hoặc ảnh chụp (đã xóa token/secret)
+      render: text
