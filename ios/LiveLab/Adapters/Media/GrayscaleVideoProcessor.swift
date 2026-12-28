@@ -9,6 +9,7 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
     private let faceAnalyzer = FaceOverlayAnalyzer()
+    private let poseAnalyzer = PoseTrailAnalyzer()
     private var _intensity: Double = 0
     private var _faceOverlayMode: FaceOverlayMode = .off
     private var pool: CVPixelBufferPool?
@@ -30,13 +31,17 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
 
     func setFaceOverlayMode(_ mode: FaceOverlayMode) {
         lock.withLock { _faceOverlayMode = mode }
-        if mode == .off {
+        if mode != .landmarks && mode != .glasses {
             faceAnalyzer.reset()
+        }
+        if mode != .wristTrail {
+            poseAnalyzer.reset()
         }
     }
 
     func reset() {
         faceAnalyzer.reset()
+        poseAnalyzer.reset()
         lock.withLock {
             pool = nil
             poolWidth = 0
@@ -55,7 +60,11 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
 
         var snapshot: FaceDetectionSnapshot?
         var alpha: Double = 0
-        if mode != .off {
+        var trailSnapshot = WristTrailSnapshot(left: [], right: [])
+        switch mode {
+        case .off:
+            break
+        case .landmarks, .glasses:
             faceAnalyzer.submitIfIdle(pixelBuffer: inputBuffer, width: width, height: height)
             if let latest = faceAnalyzer.latestSnapshot() {
                 let computed = FaceOverlayAnalyzer.fadeAlpha(
@@ -67,10 +76,14 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
                     alpha = computed
                 }
             }
+        case .wristTrail:
+            let verticalSensor = frame.rotation == ._90 || frame.rotation == ._270
+            poseAnalyzer.submitIfIdle(pixelBuffer: inputBuffer, width: width, height: height, verticalSensor: verticalSensor)
+            trailSnapshot = poseAnalyzer.latestSnapshot()
         }
 
-        // If grayscale is off and no active face overlay is visible, pass through zero-copy.
-        guard current > 0.001 || snapshot != nil else { return frame }
+        // If grayscale is off and no active overlay is visible, pass through zero-copy.
+        guard current > 0.001 || snapshot != nil || !trailSnapshot.isEmpty else { return frame }
         guard let outputBuffer = makeOutputBuffer(width: width, height: height) else { return frame }
 
         var output = CIImage(cvPixelBuffer: inputBuffer)
@@ -85,6 +98,8 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
 
         if let snapshot {
             drawOverlay(snapshot, mode: mode, alpha: alpha, into: outputBuffer, width: width, height: height)
+        } else if !trailSnapshot.isEmpty {
+            drawTrail(trailSnapshot, into: outputBuffer, width: width, height: height)
         }
 
         return VideoFrame(
@@ -123,7 +138,7 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
         cg.setAlpha(alpha)
 
         switch mode {
-        case .off:
+        case .off, .wristTrail:
             return
         case .landmarks:
             let radius = max(2.0, min(w, h) * 0.006)
@@ -171,6 +186,68 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
             cg.strokePath()
             cg.restoreGState()
         }
+    }
+
+    private func drawTrail(_ trail: WristTrailSnapshot, into buffer: CVPixelBuffer, width: Int, height: Int) {
+        guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let cg = CGContext(
+            data: base,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else { return }
+
+        let w = CGFloat(width)
+        let h = CGFloat(height)
+        let scale = max(1.0, min(w, h) / 360.0)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+
+        func stroke(_ points: [CGPoint], glow: (CGFloat, CGFloat, CGFloat), core: (CGFloat, CGFloat, CGFloat)) {
+            guard !points.isEmpty else { return }
+            let pts = points.map { CGPoint(x: $0.x * w, y: $0.y * h) }
+            if pts.count == 1 {
+                let gr = 9 * scale
+                let cr = 4 * scale
+                cg.setFillColor(red: glow.0, green: glow.1, blue: glow.2, alpha: 0.5)
+                cg.fillEllipse(in: CGRect(x: pts[0].x - gr, y: pts[0].y - gr, width: gr * 2, height: gr * 2))
+                cg.setFillColor(red: core.0, green: core.1, blue: core.2, alpha: 0.95)
+                cg.fillEllipse(in: CGRect(x: pts[0].x - cr, y: pts[0].y - cr, width: cr * 2, height: cr * 2))
+                return
+            }
+
+            // Smooth tapered ribbon: quadratic midpoints with progressive width and alpha from tail to tip.
+            let count = pts.count
+            for i in 1..<count {
+                let progress = CGFloat(i) / CGFloat(count - 1)
+                let start = (i == 1) ? pts[0] : CGPoint(x: (pts[i - 2].x + pts[i - 1].x) * 0.5, y: (pts[i - 2].y + pts[i - 1].y) * 0.5)
+                let end = (i == count - 1) ? pts[i] : CGPoint(x: (pts[i - 1].x + pts[i].x) * 0.5, y: (pts[i - 1].y + pts[i].y) * 0.5)
+                let control = pts[i - 1]
+
+                cg.beginPath()
+                cg.move(to: start)
+                cg.addQuadCurve(to: end, control: control)
+                cg.setStrokeColor(red: glow.0, green: glow.1, blue: glow.2, alpha: 0.12 + 0.43 * progress)
+                cg.setLineWidth((2.5 + 11.5 * progress) * scale)
+                cg.strokePath()
+
+                cg.beginPath()
+                cg.move(to: start)
+                cg.addQuadCurve(to: end, control: control)
+                cg.setStrokeColor(red: core.0, green: core.1, blue: core.2, alpha: 0.25 + 0.75 * progress)
+                cg.setLineWidth((1.0 + 3.5 * progress) * scale)
+                cg.strokePath()
+            }
+        }
+
+        stroke(trail.right, glow: (1.0, 0.2, 0.7), core: (1.0, 0.88, 0.96))
+        stroke(trail.left, glow: (0.1, 0.85, 1.0), core: (0.88, 0.98, 1.0))
     }
 
     private func makeOutputBuffer(width: Int, height: Int) -> CVPixelBuffer? {

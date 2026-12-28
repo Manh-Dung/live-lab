@@ -26,6 +26,7 @@ enum FaceOverlayMode: String, CaseIterable, Equatable {
     case off
     case landmarks
     case glasses
+    case wristTrail
 }
 
 enum MediaPermission {

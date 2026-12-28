@@ -221,6 +221,16 @@
         }
       }
     },
+    "effect.ar.wristTrail": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vệt tay"
+          }
+        }
+      }
+    },
     "effect.grayscale": {
       "localizations": {
         "vi": {

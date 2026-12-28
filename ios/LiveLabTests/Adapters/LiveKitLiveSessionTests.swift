@@ -160,6 +160,49 @@ struct LiveKitLiveSessionTests {
         #expect(FaceOverlayAnalyzer.fadeAlpha(nowNs: detected + 900_000_000, detectedAtNs: detected) == 0)
     }
 
+    @Test func wristTrailHistoryBreaksOnGapLossAndExpiry() {
+        let history = WristTrailHistory()
+        let base: UInt64 = 1_000_000_000
+
+        history.append(left: CGPoint(x: 0.2, y: 0.2), right: CGPoint(x: 0.8, y: 0.2), timestampNs: base)
+        history.append(left: CGPoint(x: 0.25, y: 0.25), right: CGPoint(x: 0.75, y: 0.25), timestampNs: base + 120_000_000)
+        var snap = history.snapshot(nowNs: base + 150_000_000)
+        #expect(snap.left.count == 2)
+        #expect(snap.right.count == 2)
+
+        // Gap > 260 ms resets trail so far positions do not connect
+        history.append(left: CGPoint(x: 0.6, y: 0.6), right: nil, timestampNs: base + 500_000_000)
+        snap = history.snapshot(nowNs: base + 510_000_000)
+        #expect(snap.left.count == 1)
+        #expect(snap.right.isEmpty)
+
+        // Expiry > 900 ms clears old samples
+        snap = history.snapshot(nowNs: base + 1_500_000_000)
+        #expect(snap.isEmpty)
+    }
+
+    @Test func wristTrailKeepsSpatialIdentityWhenChiralityFlips() {
+        let history = WristTrailHistory()
+        let base: UInt64 = 1_000_000_000
+
+        history.appendDetected([
+            DetectedHand(point: CGPoint(x: 0.2, y: 0.5), confidence: 0.9, isLeftHint: true),
+            DetectedHand(point: CGPoint(x: 0.8, y: 0.5), confidence: 0.9, isLeftHint: false),
+        ], timestampNs: base)
+
+        // Vision flips chirality hints on the next frame; nearest-neighbor must keep trails on the same hands.
+        history.appendDetected([
+            DetectedHand(point: CGPoint(x: 0.22, y: 0.51), confidence: 0.9, isLeftHint: false),
+            DetectedHand(point: CGPoint(x: 0.78, y: 0.49), confidence: 0.9, isLeftHint: true),
+        ], timestampNs: base + 100_000_000)
+
+        let snap = history.snapshot(nowNs: base + 120_000_000)
+        #expect(snap.left.count == 2)
+        #expect(snap.right.count == 2)
+        #expect(snap.left.last!.x < 0.3)
+        #expect(snap.right.last!.x > 0.7)
+    }
+
     private func startPublishing(
         _ coordinator: LiveSessionCoordinator,
         session: LiveKitLiveSession

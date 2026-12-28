@@ -173,6 +173,7 @@ struct LiveLabScreen<Preview: View>: View {
                 Text("effect.ar.off").tag(FaceOverlayMode.off)
                 Text("effect.ar.landmarks").tag(FaceOverlayMode.landmarks)
                 Text("effect.ar.glasses").tag(FaceOverlayMode.glasses)
+                Text("effect.ar.wristTrail").tag(FaceOverlayMode.wristTrail)
             }
             .pickerStyle(.segmented)
             .disabled(!model.state.canAdjustEffects)
