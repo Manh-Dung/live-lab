@@ -228,7 +228,8 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 **Nhánh iOS Chặng 6 (`bc45599`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
 - Dùng `VNDetectHumanHandPoseRequest` (`maximumHandCount = 2`, `minConfidence = 0.2`, ảnh `≤ 384 px`, nhịp `33 ms` / ~30 Hz) thay cho `VNDetectHumanBodyPoseRequest` (trả `poses=0` khi chụp cận cảnh).
 - `WristTrailHistory` giữ `24` mẫu / `900 ms`, `maxGap = 260 ms`, `maxJumpDistance = 0.25`. Sửa lỗi đảo màu 2 vệt tay trên cảm biến ngang xoay dọc (`1280×720`, `._90` / `._270`) bằng trục `y` khi khởi tạo mới kết hợp ghép láng giềng gần nhất khi cả 2 vệt đang hoạt động. Vẽ dải Bézier bậc hai 2 lớp (cyan trái, magenta phải) trong `GrayscaleVideoProcessor`.
-- Đạt `25/25` kiểm thử `LiveLabTests` và người dùng đã xác nhận trực quan trên iPhone 11. Chưa chạy bài nhảy 60 giây phát lên Mac viewer.
+- Đạt `25/25` kiểm thử `LiveLabTests` và người dùng đã xác nhận trực quan trên iPhone 11.
+- **Bài vung tay 60 giây phát lên Mac (`live-lab-ios-s6-60s`, `Vệt tay` đã nối `RustMotionFilter`, `video/VP8`, ngày 29/12/2026):** `70,1 s` (`36` mẫu), **`720×1280`** (`28` mẫu) / `540×960` (`8` mẫu lúc vung tay nhanh), **`29,99 FPS`** trung bình (`min 29,47`, `max 30,47`), bitrate **`1687,4 kbps`** (`1410,0–1807,4`), jitter **`2,28 ms`** (`max 5,0 ms`), `2127` frames, **`dropped=0`**, **`lost=0`**, **`freezes=0`**. Đã tắt `Development token server` sau buổi thử.
 
 ## Chặng 7. Nhạc nền, micro và đồng bộ
 
