@@ -141,6 +141,10 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Xác nhận hình ảnh trên Mac: `0%` đủ màu, ~`94%` đen trắng rõ nét ngay trong phiên mà không cần phát lại track.
 - Chưa chạy: so sánh định lượng 3 lượt (không processor / passthrough / bật shader) với tương phản & LUT màu, và bài thử đổi camera liên tục trong lúc bật shader.
 
+**Nhánh iOS Chặng 3 (`e82232a`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
+- Thêm `GrayscaleVideoProcessor` (`CIContext` + `CIColorControls` + `CVPixelBufferPool` tương thích IOSurface/Metal; `0%` passthrough không sao chép). Gắn trước bộ mã hóa qua `LiveKitLiveSession`.
+- Đạt `21/21` kiểm thử `LiveLabTests` trên simulator và đã cài bản Release chạy trên iPhone 11. Chưa đo tách riêng chi phí GPU giữa `0%` và `100%` trên iPhone.
+
 ## Chặng 4. Rust thực hiện một tác vụ có thể đo
 
 **Học** ownership, borrowing, slice, cấp phát, luồng, ABI, JNI và cách phân định quyền sở hữu dữ liệu giữa Kotlin và Rust.
@@ -163,6 +167,15 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
   - `n=1024`: `maxErr=0.0`, `mismatchFlags=0`, Kotlin `p50=26.20 µs` / `p95=58.33 µs`, Rust+JNI `p50=23.13 µs` / `p95=26.88 µs`.
 - Chưa kiểm chứng: chạy toàn bộ `.so` bắc cầu (WebRTC/JNA) trên kernel 16 KB thật.
 
+**Nhánh iOS Chặng 4 (chưa commit, ngày 29/12/2026).**
+- Thêm C ABI `livelab_motion_smooth_batch` trong `rust/motion-core/src/lib.rs` (0 dependency, `catch_unwind`, kiểm tra `null`/`len`), header + `module.modulemap` tại `ios/Frameworks/MotionCore/include/` và script tái tạo `scripts/build_ios_motion_xcframework.sh`.
+- Đóng gói `ios/Frameworks/MotionCore.xcframework` gồm `ios-arm64` và `ios-arm64_x86_64-simulator`; liên kết vào `ios/LiveLab.xcodeproj` qua adapter `ios/LiveLab/Adapters/Media/RustMotionFilter.swift`.
+- Kiểm thử: `cargo test -p motion-core` đạt `7/7`, bản Release `generic/platform=iOS` biên dịch/liên kết sạch, `LiveLabTests` (gồm 3 bài `RustMotionFilterTests`) đạt **`37/37` trên 4 suite** (`iPhone 16 Pro` simulator).
+- **Tích hợp & benchmark trên iPhone 11 thật (iOS 18.5, `50` warmup + `500` lượt đo, ngày 29/12/2026):** đã nối `RustMotionFilter.smoothBatch` vào `WristTrailHistory.snapshot(nowNs:)` trong `PoseTrailAnalyzer.swift` (fallback về điểm gốc nếu lỗi FFI).
+  - `Debug Swift (-Onone)` vs `Release Rust`: `n=64` (`maxErr=0,0`, `mismatchFlags=0`) Swift `p50=20,83 / p95=43,71 µs` vs Rust `p50=19,17 / p95=40,04 µs`; `n=1024` Swift `p50=316,46 / p95=342,50 µs` vs Rust `p50=267,75 / p95=292,79 µs`.
+  - **`Release Swift (-O)` vs `Release Rust`**: `n=64` (`maxErr=0,0`, `mismatchFlags=0`) Swift **`p50=1,33 / p95=1,46 µs`** vs Rust **`p50=1,88 / p95=2,46 µs`**; `n=1024` Swift **`p50=18,83 / p95=19,08 µs`** vs Rust **`p50=21,38 / p95=21,71 µs`**.
+  - Kết luận: giữ `RustMotionFilter` vì **khớp tuyệt đối và dùng chung lõi `rust/motion-core` với Android**; không có lợi thế tốc độ so với Swift `-O` do chi phí cấp phát mảng đầu ra và biên C ABI.
+
 ## Chặng 5. Beauty và AR khuôn mặt
 
 **Học** điểm mốc khuôn mặt, hệ tọa độ camera và màn hình, phép biến đổi, mặt nạ và xử lý bất đồng bộ.
@@ -182,6 +195,11 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
   - Thử kín lên LiveKit Meet trên Mac (tắt mic/camera 2 đầu): 478 điểm mốc hiển thị đúng mặt và không bị lật ngược phía người xem; `inf=54–71 ms`, `age=55–75 ms`, `dropped=9`. Trong giai đoạn WebRTC tăng dần `180×320 -> 270×480` (`video.getVideoPlaybackQuality()`): trung bình `~22.2 FPS` (`420` khung / `18.9 s`), `dropped=4/420` (`~0.95%`), `corrupted=0`.
 - Trực quan GPU: đã scale `gl_PointSize` theo độ phân giải (`min(w, h) * 0.008`, tối thiểu `2.0 px`), thêm kính ảo AR bám tâm mắt trái (`33`, `133`) và mắt phải (`362`, `263`) có góc nghiêng, tròng tối mờ + gọng xanh ngọc, tự giữ `150 ms` rồi mờ dần tắt trong `350 ms` khi mất mặt; 3 chip `Tắt AR` / `Điểm mốc` / `Kính ảo` xác nhận qua ảnh chụp thật trên Redmi Note 9 Pro.
 - Chưa chạy: làm mịn vùng da/biến dạng lưới và đo tách riêng chi phí GPU shader so với AI ở lượt dài 720p30.
+
+**Nhánh iOS Chặng 5 (`e2fd594`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
+- Dùng Apple Vision có sẵn (`VNDetectFaceLandmarksRequest`, `0 MB` model ngoài, không rủi ro giấy phép). `FaceOverlayAnalyzer` chạy hàng đợi riêng `com.livelab.face-ai`, thu nhỏ ảnh `≤ 256 px` sang `CGImage` độc lập, hủy theo `generation`, giữ `150 ms` và mờ dần `350 ms` khi mất mặt.
+- Vẽ điểm mốc và kính ảo nghiêng trong `GrayscaleVideoProcessor` trước encoder với picker `Tắt AR` / `Điểm mốc` / `Kính ảo`.
+- Đạt `23/23` kiểm thử `LiveLabTests` và người dùng đã xác nhận trực quan trên iPhone 11. Chưa đo tách riêng thời gian suy luận Vision so với thời gian render Core Image.
 
 ## Chặng 6. Hiệu ứng nhảy toàn thân
 
@@ -203,6 +221,11 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Số liệu thực đo (`1280 × 720 rot=270 type=OES`): `pose=true`, `leftN=8`, `rightN=8`, `leftV=0.72–0.99`, `rightV=0.76–0.99`, `inf=69–74 ms`, `age=71–74 ms`, `dropped=15` (không tăng), không crash. Xác nhận vệt sáng hồng magenta nối liền mạch dọc cổ tay phải qua ảnh chụp thật.
 - Chưa chạy: bài thử nhảy 60 giây phát lên Mac viewer, bóng chuyển động, viền sáng phân vùng và thay nền.
 
+**Nhánh iOS Chặng 6 (`bc45599`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
+- Dùng `VNDetectHumanHandPoseRequest` (`maximumHandCount = 2`, `minConfidence = 0.2`, ảnh `≤ 384 px`, nhịp `33 ms` / ~30 Hz) thay cho `VNDetectHumanBodyPoseRequest` (trả `poses=0` khi chụp cận cảnh).
+- `WristTrailHistory` giữ `24` mẫu / `900 ms`, `maxGap = 260 ms`, `maxJumpDistance = 0.25`. Sửa lỗi đảo màu 2 vệt tay trên cảm biến ngang xoay dọc (`1280×720`, `._90` / `._270`) bằng trục `y` khi khởi tạo mới kết hợp ghép láng giềng gần nhất khi cả 2 vệt đang hoạt động. Vẽ dải Bézier bậc hai 2 lớp (cyan trái, magenta phải) trong `GrayscaleVideoProcessor`.
+- Đạt `25/25` kiểm thử `LiveLabTests` và người dùng đã xác nhận trực quan trên iPhone 11. Chưa chạy bài nhảy 60 giây phát lên Mac viewer.
+
 ## Chặng 7. Nhạc nền, micro và đồng bộ
 
 **Học** PCM, sample rate, kênh âm thanh, bộ đệm, gain, clipping, độ trôi đồng hồ và xử lý tiếng vọng.
@@ -223,6 +246,11 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
   - **Planar `band == 0` (sau khi sửa)**: **`rms = 0.11522`** (~`30×`), **`peak = 0.31478`** (không vỡ tiếng/clipping), đỉnh **`-35.6 dB`** (**`+49.5 dB`** so với bản interleaved).
 - Đã kiểm thử `AudioMixModelsTest` (bao gồm `band == 0` planar + `micGain = 0` trên band trên), `lintDebug` và `assembleDebug` đạt; đã tắt Development token server sau buổi thử.
 - Chưa chạy: đo độ trôi đồng hồ hình-tiếng sau 15 phút bằng xung âm + chớp sáng, đo phổ thuần khi `Micro: 0%` và FFT điều khiển hiệu ứng theo nhạc.
+
+**Nhánh iOS Chặng 7 (`bb61be3`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
+- Thêm `AudioMixerProcessor` (`AudioCustomProcessingDelegate`, không khóa/cấp phát/log/I/O trong callback), trộn hợp âm La trưởng `220 / 277,18 / 329,63 Hz` vào `band 0` của bộ đệm planar sub-band với bước đọc phân số `Double` (`step = defaultSampleRate / (band0End * 100.0)`), áp `micGain` lên mọi band.
+- Kiểm chứng live qua LiveKit Cloud (`live-lab-ios-s7-0bb88e`) bằng Mac FFT probe: `Micro 100% / Music 0%` (`rms = 0,00078–0,00597`), `Micro 0% / Music 0%` (`rms = 0,00012–0,00030`, im lặng), `Micro 0% / Music ~80%` (**`rms = 0,0487–0,0612`** ~`200×`, **`peak = 0,237–0,346`**, không vỡ tiếng).
+- Đạt `27/27` kiểm thử `LiveLabTests`. Chưa đo trôi hình-tiếng 15 phút và chưa chạy FFT điều khiển hiệu ứng trên iOS.
 - **Ghi chú gộp phiên 30 phút ngày 27/12/2026 (`live-lab-10h-s7`):** đã chạy xuyên suốt 30,5 phút (`88.222.560` mẫu audio nhận, `concealed = 20.532` ≈ `0,023%`, `lost = 21`, `jitter = 2 ms`) và phát đủ 3 xung chớp sáng + bíp `1 kHz` tại `t = 0 / 15 / 30 phút`. Do không ghi file media để giữ quyền riêng tư mặc định, **chưa đo số ms lệch giữa xung âm và chớp sáng** ở đầu/cuối phiên. Đã bổ sung script đo ngoại tuyến `scripts/av_sync_measure.py` (dùng `ffmpeg signalstats` + `silencedetect`, không bật lưu mặc định) và kiểm chứng trên clip giả lập lệch `+67,0 ms` (đo ra đúng `delta_ms: 0.04 -> 67.04`, `drift_ms: 67.0`).
 
 ## Chặng 8. Tương tác và phân quyền
@@ -242,6 +270,10 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Thực đo trên Redmi Note 9 Pro (đang phát, tắt mic 2 đầu): bấm `Tim` 3 lần (2 lần sát nhau `< 250 ms` + 1 lần sau `400 ms`) -> hiển thị đúng `Tim (2)`; gửi `"hello stage8"` -> hiện `host: hello stage8` và xóa ô nhập sạch; đã tắt Development token server sau buổi thử.
 - Giới hạn: `meet.livekit.io` không có UI hiển thị custom topic `"livelab-interaction"` nên chưa xác nhận gói nhận trực tiếp phía trình duyệt Mac; chưa kiểm tra khách mời/PK chia đôi màn hình và chưa dựng endpoint cấp token phía máy chủ (bắt buộc trước khi mời người ngoài).
 
+**Nhánh iOS Chặng 8 (`2218a73`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
+- Thêm `InteractionModels.swift` (`InteractionPolicy` + `InteractionWire`, tương thích `v=1`, `topic="livelab-interaction"`, chống trùng FIFO `256` theo `(sessionId, sender, id)`, throttle tim `250 ms` tối đa 4 lần gửi/giây, cooldown chat `500 ms`, tối đa `6` tin, TTL `30 s`, giữ nguyên `id` khi thử lại).
+- Kiểm chứng live 2 chiều qua LiveKit Cloud (`live-lab-ios-s8-cfc756`): Mac -> iPhone (`mac-probe: mac-probe-ios-s8`, tim `3`), iPhone -> Mac (`2× HEART count=1`, `CHAT "hello-ios-s8"`). Đạt `30/30` kiểm thử `LiveLabTests`. Chưa có backend cấp token phía máy chủ.
+
 ## Chặng 9. Duy trì hiệu năng khi máy nóng và mạng yếu
 
 - Chạy liên tục 30 phút, sau đó 60 và 120 phút nếu máy ổn định và còn hạn mức. So sánh 5 phút đầu với 5 phút cuối. Đo trạng thái nhiệt, pin, bộ nhớ, FPS và độ trễ.
@@ -260,6 +292,11 @@ Kotlin gửi tham số điều khiển. Tránh chuyển ảnh thô qua JNI mỗi
 - Script thu số liệu tự động: `scripts/soak_collect.sh [interval_sec] [samples] [output.csv]` (dùng `box-adb`, xuất CSV `timestamp,thermal_status,battery_pct,temp_c,pss_kb`, không ghi serial/IP/token).
 - Kịch bản chuẩn 30 phút (60 mẫu × `30 s`): 5 phút đầu (`0–5m`) so với 5 phút cuối (`25–30m`), đối chiếu thêm `FPS` / `dropped` phía Mac (`getVideoPlaybackQuality()` / `chrome://webrtc-internals`).
 - Kết quả smoke test `scripts/soak_collect.sh 5 3` (26/12/2026, Redmi Note 9 Pro `joyeuse`, trạng thái nghỉ): thu đủ 5 cột CSV (`thermal_status = 0`, pin `71% -> 70%`, nhiệt `21.3 °C -> 21.2 °C`, RAM PSS `120,887 -> 136,252 -> 136,014 KB`); đã gắn `AndroidThermalMonitor` vào `LiveKitLiveSession`, `ThermalPolicyTest` / `lintDebug` / `assembleDebug` đạt. Chưa chạy lượt bền 30 phút phát live `720p30`.
+
+**Nhánh iOS Chặng 9 (`b2fc523`, iPhone 11, iOS 18.5, ngày 28/12/2026).**
+- Thêm `ThermalPolicy.swift` (`hysteresis` phục hồi `10 s` kèm `pendingRecoveryDelayMs`, `MetricSource`, `SessionStatsSnapshot` giữ `nil` hiển thị `--` thay vì `0`, `computeBitrateKbps` xử lý reset counter/`dt <= 0`).
+- Nối `ProcessInfo.thermalStateDidChangeNotification`, `LocalVideoTrack(..., reportStatistics: true)`, `TrackDelegate.didUpdateStatistics`, nhịp AI động trên `FaceOverlayAnalyzer` / `PoseTrailAnalyzer` / `GrayscaleVideoProcessor` và bảng `StatsPanel` (`Thống kê` / `Ẩn thống kê`).
+- Đạt `32/32` kiểm thử `LiveLabTests` và đã cài bản Release qua Wi-Fi lên iPhone 11. Chưa chạy bài bền 30 phút 720p30 (`10H`) trên iPhone.
 
 ## Chặng 10. Hiểu đường truyền và hạn mức LiveKit Cloud
 
@@ -531,6 +568,11 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 - Dọn dẹp sau thử: `force-stop` app để xóa token trong RAM, xóa tệp token tải về tạm thời và **xóa/thu hồi** cả hai API key tạm (`temp-10e-test`, `temp-10e-test2`) trên LiveKit Cloud.
 - Phát hiện phụ (an toàn UI): `OutlinedSecureTextField` vẫn để lộ nội dung JWT trong cây accessibility (`uiautomator dump-ui`). Cần lưu ý tránh dump UI khi ô token đang có dữ liệu thật.
 
+**Nhánh iOS Chặng 10E (`f3eb795`, iPhone 11, iOS 18.5, ngày 29/12/2026).**
+- Thêm `SessionRole` (`host` / `viewer`), `participantCount`, `hostConnected`; mở rộng `LiveKitPreview` nhận `track: (any VideoTrack)?`; triển khai `connectAsViewer` (`autoSubscribe: true`, không xin quyền camera/micro).
+- Sửa lỗi chữ ký delegate của LiveKit Swift `2.21.0`: `room(_:participant:didSubscribeTrack publication:)` / `didUnsubscribeTrack publication:` dùng 3 tham số thay vì 4 tham số, đồng thời đồng bộ `subscribedVideo` trong `emitParticipants`.
+- Kiểm chứng live trên iPhone 11 (`live-lab-ios-10e2-086988`) với Mac publisher: hiển thị đúng **`Host đang phát`**, **`Người tham gia: 1`**, **`mac-host: mac-host-live-10e`**, tim **`4`**, không hiện hộp thoại xin quyền. Đạt `33/33` kiểm thử `LiveLabTests`. Chưa chạy bài xem liên tục 10 phút trên iOS.
+
 ### Chặng 10F. Mạng và codec (P1)
 
 - Dùng một lớp video làm mốc. Thử lần lượt simulcast, Dynacast và Adaptive Stream khi SDK hỗ trợ. So sánh VP8 và H.264 trong cùng điều kiện. Thử cửa sổ xem lớn, nhỏ, ẩn và mạng hạn chế.
@@ -596,6 +638,14 @@ Mỗi lượt cùng mẫu RGB 960 × 540, tắt AI, làm nóng 8 frame rồi l�
 
   - **Nhận xét:** sau khi đặt `PUBLISH_MAX_BITRATE_BPS = 1_700_000`, **cả VP8 và H.264 đều đạt `720 × 1280 @ 30 FPS`** phía người xem Mac Chromium ngay cả khi vung tay (`~1,64–1,71 Mbps`, `0` mất gói, `0` bỏ khung). Riêng **H.264** ổn định nhanh và không có `freeze` trong lúc đo (`freezes = 0`), còn **VP8** cần ramp qua `270×480 -> 360×640 -> 540×960 -> 720×1280` (`freezes = 4` tích lũy lúc ramp).
   - **Quyết định chọn codec sau 10F v2 (27/12/2026):** **tạm giữ `VP8` làm mặc định**, giữ **`H.264` làm tùy chọn ưu tiên** để so sánh dài hạn tại **10H**. Lý do chưa đổi ngay sang `H.264`: chưa có số đo pin/nhiệt/độ ổn định 30 phút (**10H**), mới đo một phiên ngắn trên một máy Android (Redmi Note 9 Pro), và viewer Python (`livekit` 1.4.0) trên Mac thiếu FFmpeg H.264 decoder. Lý do giữ `H.264` làm ứng viên chính cho mặc định sau này: cảnh tĩnh tiết kiệm băng thông mạnh (`~302 kbps`), khi vung tay vẫn giữ `720 × 1280 @ 30 FPS` với `freezes = 0`, và giải mã phần cứng trên Mac (`VideoToolboxVideoDecoder`).
+
+**Nhánh iOS Chặng 10F (chưa commit, iPhone 11, iOS 18.5, bản Release qua Wi-Fi, ngày 29/12/2026).**
+- Thêm `PublishCodec` (`VP8` / `H.264`) và `PublishProfile` (mặc định một lớp `VP8`: `simulcast = false`, `dynacast = false`, `adaptiveStream = false`). Khóa chỉnh sửa ngoài `.idle` và giữ cấu hình sau khi dừng. Truyền `RoomOptions(adaptiveStream:dynacast:)` và `VideoPublishOptions(simulcast:preferredCodec:)`.
+- Kiểm thử `LiveLabTests` trên simulator đạt `34/34`.
+- Kiểm thử trực tiếp trên iPhone 11 (`live-lab-ios-10f-test`, đã tắt `Development token server` ngay sau khi thử):
+  - UI ở trạng thái `Sẵn sàng` (`Host (Phát)`): chọn `H.264`, bật cả 3 toggle `Simulcast`, `Dynacast`, `Adaptive Stream` -> ẩn khi chuyển `Viewer (Xem)` hoặc khi `Đang xem trước` / `Đang phát trực tiếp`, giữ nguyên sau khi quay lại `Host (Phát)` hoặc bấm `Dừng`.
+  - Mac observer nhận track `TR_VCG6ZdACh25p9g`: **`simulcasted: true`**, codec thực nhận **`video/H264`**, tăng từ `180×320` lên **`720×1280`**, `frames: 12 -> 68 -> 129 -> 189` (~`30 FPS`), `dropped=0`, `lost=0`, `freezes=0`.
+  - Chưa đo đối chiếu riêng lượt `VP8` hoặc hạ băng thông/đổi lớp Simulcast trên iOS.
 
 ### Chặng 10G. Bảng thống kê và giảm tải (P1)
 

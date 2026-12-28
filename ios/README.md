@@ -59,6 +59,20 @@ Ngày 28/12/2026, dùng iPhone 11 chạy iOS 18.5, Live Lab 0.1.0 (build 1, bả
 
 Các lượt tiếp theo trên cùng iPhone, gồm chiều chữ, Home, khóa màn hình, cuộc gọi và khôi phục mạng, được ghi theo từng ca trong [chặng 1](../ROADMAP.md#chặng-1-phát-được-buổi-live-đầu-tiên) và [chặng 10C](../ROADMAP.md#chặng-10c-quyền-vòng-đời-và-nối-lại-p0).
 
+### Tiến độ các chặng 3–10F trên iPhone 11
+
+| Chặng | Trạng thái | Ghi chú thực tế trên iPhone 11 (iOS 18.5) |
+|---|---|---|
+| Chặng 3 (`e82232a`) | Đã chạy | `GrayscaleVideoProcessor` (`CIContext` + `CIColorControls` + `CVPixelBufferPool`, `0%` passthrough). Đạt `21/21` test; chưa đo tách chi phí GPU `0%` vs `100%`. |
+| Chặng 4 (chưa commit) | Đã tích hợp & đo trên máy thật | `MotionCore.xcframework` (`ios-arm64` + `ios-arm64_x86_64-simulator`, C ABI `livelab_motion_smooth_batch`, `scripts/build_ios_motion_xcframework.sh`) nối vào `PoseTrailAnalyzer`. Trên iPhone 11 thật (`maxErr=0,0`, `mismatchFlags=0`): Swift `-O` vs Rust `n=64` `p50 1,33 vs 1,88 µs`, `n=1024` `p50 18,83 vs 21,38 µs`. Giữ vì dùng chung thuật toán với Android. |
+| Chặng 5 (`e2fd594`) | Đã chạy | Apple Vision `VNDetectFaceLandmarksRequest` (`0 MB` model ngoài, `≤ 256 px`), điểm mốc + kính ảo nghiêng, giữ `150 ms` / mờ `350 ms`. Đạt `23/23` test, đã xác nhận trực quan trên máy thật. |
+| Chặng 6 (`bc45599`) | Đã chạy | Apple Vision `VNDetectHumanHandPoseRequest` (`≤ 384 px`, `33 ms`), sửa đảo màu 2 vệt tay theo trục `y` trên cảm biến xoay dọc (`._90` / `._270`) + ghép láng giềng gần nhất. Đạt `25/25` test, đã xác nhận trực quan. |
+| Chặng 7 (`bb61be3`) | Đã chạy | `AudioMixerProcessor` (`AudioCustomProcessingDelegate`, planar sub-band `band 0`, bước phân số `Double`). Live FFT Mac: tắt mic/nhạc `rms=0,00012–0,00030`, nhạc `~80%` `rms=0,0487–0,0612`, `peak=0,237–0,346`. Đạt `27/27` test. |
+| Chặng 8 / 10D (`2218a73`) | Đã chạy | `InteractionPolicy` + `InteractionWire` (`v=1`, `topic="livelab-interaction"`, FIFO `256`, throttle `250 ms`, chat cooldown `500 ms`, TTL `30 s`). Đã test live 2 chiều qua Cloud. Đạt `30/30` test. |
+| Chặng 9 / 10G (`b2fc523`) | Đã chạy | `ThermalPolicy` (`ProcessInfo.thermalStateDidChangeNotification`, hysteresis `10 s`), `StatsPanel` (`nil` -> `--`), `reportStatistics: true`. Đạt `32/32` test; chưa chạy bài bền 30 phút (`10H`). |
+| Chặng 10E (`f3eb795`) | Đã chạy | Chế độ `Viewer (Xem)` (`autoSubscribe: true`, không xin quyền camera/micro); đã sửa chữ ký 3 tham số `didSubscribeTrack` / `didUnsubscribeTrack` của LiveKit Swift `2.21.0`. Live với Mac host hiển thị `Host đang phát`, `Người tham gia: 1`, chat và tim `4`. Đạt `33/33` test. |
+| Chặng 10F (chưa commit) | Đã kiểm chứng Release | `PublishCodec` (`VP8`/`H.264`) + `Simulcast`/`Dynacast`/`Adaptive Stream`, khóa ngoài `.idle` và giữ state sau `Dừng`. Live Mac observer nhận **`video/H264`**, `simulcasted: true`, `720×1280`, `~30 FPS`, `dropped=0`, `lost=0`, `freezes=0`. Đạt `34/34` test. |
+
 ## Kiểm tra bằng Xcode
 
 ```sh
