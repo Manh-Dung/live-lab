@@ -13,6 +13,7 @@
 		E1F2A3B4C5D60718293A4B5F /* PoseTrailAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E60718293A4B60 /* PoseTrailAnalyzer.swift */; };
 		A2B3C4D5E6F708192A3B4C61 /* AudioMixerProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F6A718293A4B5C62 /* AudioMixerProcessor.swift */; };
 		C2D3E4F5A6B708192A3B4C63 /* InteractionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E3F4A5B6C708192A3B4C64 /* InteractionModels.swift */; };
+		E2F3A4B5C6D708192A3B4C65 /* ThermalPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A3B4C5D6E708192A3B4C66 /* ThermalPolicy.swift */; };
 		36D726DB1A9F97F648C0DC23 /* LiveLabViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E685EF137A78D5DDDCFEABCE /* LiveLabViewModel.swift */; };
 		36E73DADAA7BDF39786F9B6C /* LiveKitLiveSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 421A6F28E38582C64343ABFD /* LiveKitLiveSessionTests.swift */; };
 		3812EE037155DB5E0E263FE1 /* SessionContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B951111B525E731275F7D04 /* SessionContracts.swift */; };
@@ -59,6 +60,7 @@
 		F1A2B3C4D5E60718293A4B60 /* PoseTrailAnalyzer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PoseTrailAnalyzer.swift; sourceTree = "<group>"; };
 		B2C3D4E5F6A718293A4B5C62 /* AudioMixerProcessor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioMixerProcessor.swift; sourceTree = "<group>"; };
 		D2E3F4A5B6C708192A3B4C64 /* InteractionModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InteractionModels.swift; sourceTree = "<group>"; };
+		F2A3B4C5D6E708192A3B4C66 /* ThermalPolicy.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThermalPolicy.swift; sourceTree = "<group>"; };
 		B582611E956152F07688F6CD /* InfoPlist.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		BC9D04E6CC0EE06F2937EC67 /* LiveKitPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveKitPreview.swift; sourceTree = "<group>"; };
 		C2CCE682168F0D9541CBC512 /* LiveLabScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveLabScreen.swift; sourceTree = "<group>"; };
@@ -233,6 +235,7 @@
 			children = (
 				4473C8C76ECBF5FB4EB109BA /* LiveSessionModels.swift */,
 				D2E3F4A5B6C708192A3B4C64 /* InteractionModels.swift */,
+				F2A3B4C5D6E708192A3B4C66 /* ThermalPolicy.swift */,
 			);
 			name = Domain;
 			path = Domain;
@@ -363,6 +366,7 @@
 				E1F2A3B4C5D60718293A4B5F /* PoseTrailAnalyzer.swift in Sources */,
 				A2B3C4D5E6F708192A3B4C61 /* AudioMixerProcessor.swift in Sources */,
 				C2D3E4F5A6B708192A3B4C63 /* InteractionModels.swift in Sources */,
+				E2F3A4B5C6D708192A3B4C65 /* ThermalPolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

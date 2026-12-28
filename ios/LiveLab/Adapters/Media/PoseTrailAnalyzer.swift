@@ -141,10 +141,15 @@ final class PoseTrailAnalyzer: @unchecked Sendable {
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
     private let history = WristTrailHistory()
+    private var intervalNs: UInt64 = minIntervalNs
     private var isBusy = false
     private var lastSubmitNs: UInt64 = 0
     private var lastLogNs: UInt64 = 0
     private var generation: UInt64 = 0
+
+    func setMinIntervalNs(_ value: UInt64) {
+        lock.withLock { intervalNs = value }
+    }
 
     func latestSnapshot() -> WristTrailSnapshot {
         let now = DispatchTime.now().uptimeNanoseconds
@@ -162,7 +167,7 @@ final class PoseTrailAnalyzer: @unchecked Sendable {
     func submitIfIdle(pixelBuffer: CVPixelBuffer, width: Int, height: Int, verticalSensor: Bool = false) {
         let now = DispatchTime.now().uptimeNanoseconds
         let token: UInt64? = lock.withLock {
-            guard !isBusy, now &- lastSubmitNs >= Self.minIntervalNs else { return nil }
+            guard !isBusy, now &- lastSubmitNs >= intervalNs else { return nil }
             isBusy = true
             lastSubmitNs = now
             return generation

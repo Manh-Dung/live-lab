@@ -6,16 +6,21 @@ final class LiveLabViewModel {
     private let coordinator: LiveSessionCoordinator
     private(set) var state: LiveSessionState
     private(set) var interactionState: InteractionState
+    private(set) var stats: SessionStatsSnapshot
 
     init(coordinator: LiveSessionCoordinator) {
         self.coordinator = coordinator
         state = coordinator.state
         interactionState = coordinator.interactionState
+        stats = coordinator.stats
         coordinator.onStateChange = { [weak self] state in
             self?.state = state
         }
         coordinator.onInteractionStateChange = { [weak self] interactionState in
             self?.interactionState = interactionState
+        }
+        coordinator.onStatsChange = { [weak self] stats in
+            self?.stats = stats
         }
     }
 

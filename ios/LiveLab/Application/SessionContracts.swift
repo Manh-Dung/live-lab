@@ -17,6 +17,7 @@ protocol SessionAccess {
 protocol LiveSession: AnyObject {
     var onStatus: ((UUID, TransportStatus) -> Void)? { get set }
     var onInteractionData: ((UUID, Data, String) -> Void)? { get set }
+    var onStatsUpdate: ((UUID, SessionStatsSnapshot) -> Void)? { get set }
 
     func startPreview(id: UUID, facing: CameraFacing, source: SessionSource) async throws
     func connectAndPublish(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus

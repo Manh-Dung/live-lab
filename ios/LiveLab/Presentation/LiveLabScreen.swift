@@ -8,6 +8,7 @@ struct LiveLabScreen<Preview: View>: View {
     @State private var serverURL = ""
     @State private var token = ""
     @State private var chatDraft = ""
+    @State private var showStats = false
     @FocusState private var editingCredentials: Bool
 
     var body: some View {
@@ -126,6 +127,7 @@ struct LiveLabScreen<Preview: View>: View {
             }
             grayscaleControl
             interactionPanel
+            statsSection
             stopButton
         case .stopping:
             ProgressView()
@@ -254,6 +256,46 @@ struct LiveLabScreen<Preview: View>: View {
                     }
                 }
             }
+        }
+    }
+
+    private var statsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(showStats ? "stats.hide" : "stats.show") {
+                showStats.toggle()
+            }
+            .font(.subheadline)
+            .buttonStyle(.bordered)
+            if showStats {
+                let s = model.stats
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: "\(s.source.rawValue) · \(s.thermalLevel.rawValue)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(s.thermalLevel == .normal ? Color.secondary : Color.orange)
+                    statRow("stats.resolution", value: (s.width != nil && s.height != nil) ? "\(s.width!) × \(s.height!)" : "--")
+                    statRow("stats.fps", value: s.fps.map { String(format: "%.1f FPS", $0) } ?? "--")
+                    statRow("stats.bitrate", value: s.bitrateKbps.map { String(format: "%.0f kbps", $0) } ?? "--")
+                    statRow("stats.jitter", value: s.jitterMs.map { String(format: "%.1f ms", $0) } ?? "--")
+                    statRow("stats.rtt", value: s.rttMs.map { String(format: "%.1f ms", $0) } ?? "--")
+                    statRow("stats.lost", value: s.packetsLost.map { "\($0)" } ?? "--")
+                    statRow("stats.dropped", value: s.framesDropped.map { "\($0)" } ?? "--")
+                    statRow("stats.codec", value: s.codec ?? "--")
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            }
+        }
+    }
+
+    private func statRow(_ label: LocalizedStringKey, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(verbatim: value)
+                .font(.caption.monospacedDigit())
         }
     }
 

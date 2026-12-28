@@ -20,6 +20,7 @@ final class FaceOverlayAnalyzer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.livelab.face-ai", qos: .userInitiated)
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
+    private var intervalNs: UInt64 = minIntervalNs
     private var isBusy = false
     private var lastSubmitNs: UInt64 = 0
     private var generation: UInt64 = 0
@@ -32,6 +33,10 @@ final class FaceOverlayAnalyzer: @unchecked Sendable {
         let fadeElapsed = age - holdDurationNs
         if fadeElapsed >= fadeDurationNs { return 0 }
         return 1.0 - (Double(fadeElapsed) / Double(fadeDurationNs))
+    }
+
+    func setMinIntervalNs(_ value: UInt64) {
+        lock.withLock { intervalNs = value }
     }
 
     func latestSnapshot() -> FaceDetectionSnapshot? {
@@ -49,7 +54,7 @@ final class FaceOverlayAnalyzer: @unchecked Sendable {
     func submitIfIdle(pixelBuffer: CVPixelBuffer, width: Int, height: Int) {
         let now = DispatchTime.now().uptimeNanoseconds
         let token: UInt64? = lock.withLock {
-            guard !isBusy, now &- lastSubmitNs >= Self.minIntervalNs else { return nil }
+            guard !isBusy, now &- lastSubmitNs >= intervalNs else { return nil }
             isBusy = true
             lastSubmitNs = now
             return generation

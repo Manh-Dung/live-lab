@@ -301,6 +301,53 @@ struct LiveSessionCoordinatorTests {
         #expect(InteractionWire.decode(data: badCount, sender: "viewer-a", sessionId: sid, nowMs: 10) == nil)
     }
 
+    @Test func thermalPolicyDowngradesImmediatelyAndHoldsBeforeRecovery() {
+        let policy = ThermalPolicy(recoveryHoldMs: 10_000)
+
+        var plan = policy.evaluate(thermalStateRawValue: 0, nowMs: 0)
+        #expect(plan.level == .normal && plan.allowDecorativeAi)
+
+        // Immediate downgrade on serious (2) -> moderate.
+        plan = policy.evaluate(thermalStateRawValue: 2, nowMs: 1_000)
+        #expect(plan.level == .moderate && plan.faceAiIntervalNs == 250_000_000)
+
+        // Immediate downgrade on critical (3) -> severe (disables decorative AI).
+        plan = policy.evaluate(thermalStateRawValue: 3, nowMs: 2_000)
+        #expect(plan.level == .severe && !plan.allowDecorativeAi)
+
+        // Cool down starts 10 s hold timer without jumping back early.
+        plan = policy.evaluate(thermalStateRawValue: 0, nowMs: 3_000)
+        #expect(plan.level == .severe)
+        #expect(policy.pendingRecoveryDelayMs(nowMs: 3_000) == 10_000)
+        plan = policy.evaluate(thermalStateRawValue: 0, nowMs: 12_999)
+        #expect(plan.level == .severe)
+        #expect(policy.pendingRecoveryDelayMs(nowMs: 12_999) == 1)
+
+        // Re-heating cancels pending recovery.
+        plan = policy.evaluate(thermalStateRawValue: 3, nowMs: 12_500)
+        #expect(plan.level == .severe)
+        #expect(policy.pendingRecoveryDelayMs(nowMs: 12_500) == nil)
+
+        // Sustained cool for full 10 s recovers to normal.
+        _ = policy.evaluate(thermalStateRawValue: 0, nowMs: 13_000)
+        plan = policy.evaluate(thermalStateRawValue: 0, nowMs: 23_000)
+        #expect(plan.level == .normal && plan.allowDecorativeAi)
+        #expect(policy.pendingRecoveryDelayMs(nowMs: 23_000) == nil)
+    }
+
+    @Test func sessionStatsBitrateHandlesResetAndMissingValues() {
+        let kbps = SessionStatsSnapshot.computeBitrateKbps(
+            bytesSent: 250_000,
+            timestampMs: 2_000,
+            prevBytesSent: 50_000,
+            prevTimestampMs: 1_000
+        )
+        #expect(kbps == 1_600.0)
+        // Counter decrease or non-positive dt returns nil instead of bogus negative/zero bitrate.
+        #expect(SessionStatsSnapshot.computeBitrateKbps(bytesSent: 100, timestampMs: 3_000, prevBytesSent: 500, prevTimestampMs: 2_000) == nil)
+        #expect(SessionStatsSnapshot.computeBitrateKbps(bytesSent: 500, timestampMs: 2_000, prevBytesSent: 100, prevTimestampMs: 2_000) == nil)
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -335,6 +382,7 @@ struct LiveSessionCoordinatorTests {
     private final class Transport: LiveSession {
         var onStatus: ((UUID, TransportStatus) -> Void)?
         var onInteractionData: ((UUID, Data, String) -> Void)?
+        var onStatsUpdate: ((UUID, SessionStatsSnapshot) -> Void)?
         var previewIDs: [UUID] = []
         var previewSources: [SessionSource] = []
         var publishIDs: [UUID] = []

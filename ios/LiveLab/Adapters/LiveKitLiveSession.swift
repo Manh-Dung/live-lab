@@ -2,7 +2,7 @@ import AVFoundation
 import LiveKit
 
 @MainActor
-final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
+final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelegate {
     @MainActor
     struct RoomOperations {
         let connect: @MainActor (Room, SessionCredentials) async throws -> Void
@@ -38,6 +38,12 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         var reconnecting = false
         var publicationIDs: PublicationIDs?
         var reconcileTask: Task<Void, Never>?
+        var thermalRecoveryTask: Task<Void, Never>?
+        var thermalObserver: NSObjectProtocol?
+        var prevSsrc: UInt?
+        var prevBytesSent: UInt64?
+        var prevStatsTimestampMs: Double?
+        var lastStats = SessionStatsSnapshot()
 #if targetEnvironment(simulator)
         var testSignal: SimulatorTestSignal?
         var restoreManualAudioMode: Bool?
@@ -56,9 +62,11 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
     private let roomOperations: RoomOperations
     private let videoProcessor = GrayscaleVideoProcessor()
     private let audioMixer = AudioMixerProcessor()
+    private let thermalPolicy = ThermalPolicy()
     private var attempt: Attempt?
     var onStatus: ((UUID, TransportStatus) -> Void)?
     var onInteractionData: ((UUID, Data, String) -> Void)?
+    var onStatsUpdate: ((UUID, SessionStatsSnapshot) -> Void)?
     let preview = LiveKitPreviewSource()
 
     init(roomOperations: RoomOperations = .live) {
@@ -74,7 +82,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         switch source {
         case .device:
             let options = CameraCaptureOptions(position: facing.capturePosition, dimensions: .h720_169, fps: 30)
-            video = await LocalVideoTrack.createCameraTrack(options: options)
+            video = await LocalVideoTrack.createCameraTrack(options: options, reportStatistics: true)
         case .simulatorTest:
 #if targetEnvironment(simulator)
             attempt.testSignal = try SimulatorTestSignal()
@@ -92,7 +100,9 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         }
         try checkActive(attempt)
         video.processor = videoProcessor
+        video.add(delegate: self)
         attempt.camera = video
+        startThermalMonitoring(for: attempt)
         try await video.start()
         try checkActive(attempt)
 #if targetEnvironment(simulator)
@@ -205,6 +215,8 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         guard let attempt, attempt.id == id else { return }
         attempt.interrupted = true
         attempt.reconcileTask?.cancel()
+        stopThermalMonitoring(for: attempt)
+        attempt.camera?.remove(delegate: self)
         preview.track = nil
         attempt.room?.remove(delegate: self)
         await stopMedia(attempt)
@@ -228,7 +240,118 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate {
         }
         audioMixer.reset()
         videoProcessor.reset()
+        thermalPolicy.reset()
         self.attempt = nil
+    }
+
+    private func startThermalMonitoring(for attempt: Attempt) {
+        thermalPolicy.reset()
+        evaluateThermalState(for: attempt)
+        let attemptID = attempt.id
+        attempt.thermalObserver = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let active = self.attempt, active.id == attemptID, !active.interrupted else { return }
+                self.evaluateThermalState(for: active)
+            }
+        }
+    }
+
+    private func stopThermalMonitoring(for attempt: Attempt) {
+        attempt.thermalRecoveryTask?.cancel()
+        attempt.thermalRecoveryTask = nil
+        if let observer = attempt.thermalObserver {
+            NotificationCenter.default.removeObserver(observer)
+            attempt.thermalObserver = nil
+        }
+        thermalPolicy.reset()
+    }
+
+    private func evaluateThermalState(for attempt: Attempt) {
+        let nowMs = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
+        let plan = thermalPolicy.evaluate(
+            thermalStateRawValue: ProcessInfo.processInfo.thermalState.rawValue,
+            nowMs: nowMs
+        )
+        videoProcessor.applyThermalPlan(plan)
+        attempt.lastStats.thermalLevel = plan.level
+        attempt.lastStats.allowDecorativeAi = plan.allowDecorativeAi
+        attempt.lastStats.updatedAtMs = nowMs
+        onStatsUpdate?(attempt.id, attempt.lastStats)
+
+        attempt.thermalRecoveryTask?.cancel()
+        attempt.thermalRecoveryTask = nil
+        if let delayMs = thermalPolicy.pendingRecoveryDelayMs(nowMs: nowMs) {
+            attempt.thermalRecoveryTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(max(1, delayMs)))
+                guard let self, !Task.isCancelled, self.attempt === attempt, !attempt.interrupted else { return }
+                self.evaluateThermalState(for: attempt)
+            }
+        }
+    }
+
+    nonisolated func track(
+        _ track: Track,
+        didUpdateStatistics statistics: TrackStatistics,
+        simulcastStatistics _: [VideoCodec: TrackStatistics]
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  let attempt = self.attempt,
+                  !attempt.interrupted,
+                  attempt.camera === track
+            else { return }
+            let outbound = statistics.outboundRtpStream
+                .filter { $0.kind == "video" }
+                .max { ($0.frameWidth ?? 0) * ($0.frameHeight ?? 0) < ($1.frameWidth ?? 0) * ($1.frameHeight ?? 0) }
+            guard let outbound else { return }
+
+            let codecMime = outbound.codecId.flatMap { id in
+                statistics.codec.first { $0.id == id }?.mimeType
+            }
+            let remoteInbound = outbound.remoteId.flatMap { id in
+                statistics.remoteInboundRtpStream.first { $0.id == id }
+            } ?? statistics.remoteInboundRtpStream.first
+
+            var bitrateKbps: Double?
+            if let bytesSent = outbound.bytesSent {
+                if attempt.prevSsrc != outbound.ssrc {
+                    attempt.prevSsrc = outbound.ssrc
+                    attempt.prevBytesSent = bytesSent
+                    attempt.prevStatsTimestampMs = outbound.timestamp
+                } else {
+                    bitrateKbps = SessionStatsSnapshot.computeBitrateKbps(
+                        bytesSent: bytesSent,
+                        timestampMs: outbound.timestamp,
+                        prevBytesSent: attempt.prevBytesSent,
+                        prevTimestampMs: attempt.prevStatsTimestampMs
+                    )
+                    attempt.prevBytesSent = bytesSent
+                    attempt.prevStatsTimestampMs = outbound.timestamp
+                }
+            }
+
+            let nowMs = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
+            var snapshot = attempt.lastStats
+            snapshot.source = .hostLocal
+            snapshot.codec = codecMime
+            snapshot.width = outbound.frameWidth.map { Int($0) }
+            snapshot.height = outbound.frameHeight.map { Int($0) }
+            snapshot.fps = outbound.framesPerSecond
+            snapshot.bitrateKbps = bitrateKbps ?? snapshot.bitrateKbps
+            snapshot.jitterMs = remoteInbound?.jitter.map { $0 * 1000.0 }
+            snapshot.rttMs = remoteInbound?.roundTripTime.map { $0 * 1000.0 }
+            snapshot.packetsLost = remoteInbound?.packetsLost.map { Int64($0) }
+            snapshot.framesDropped = nil
+            snapshot.qualityLimitation = outbound.qualityLimitationReason?.rawValue
+            snapshot.targetKbps = outbound.targetBitrate.map { Int($0 / 1000.0) }
+            snapshot.updatedAtMs = nowMs
+            attempt.lastStats = snapshot
+            self.onStatsUpdate?(attempt.id, snapshot)
+        }
     }
 
     nonisolated func room(

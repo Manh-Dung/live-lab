@@ -13,11 +13,15 @@ final class LiveSessionCoordinator {
 
     var onStateChange: ((LiveSessionState) -> Void)?
     var onInteractionStateChange: ((InteractionState) -> Void)?
+    var onStatsChange: ((SessionStatsSnapshot) -> Void)?
     private(set) var state = LiveSessionState() {
         didSet { onStateChange?(state) }
     }
     private(set) var interactionState = InteractionState() {
         didSet { onInteractionStateChange?(interactionState) }
+    }
+    private(set) var stats = SessionStatsSnapshot() {
+        didSet { onStatsChange?(stats) }
     }
 
     init(access: any SessionAccess, session: any LiveSession) {
@@ -28,6 +32,10 @@ final class LiveSessionCoordinator {
         }
         session.onInteractionData = { [weak self] id, data, sender in
             self?.handleIncomingInteraction(id: id, data: data, sender: sender)
+        }
+        session.onStatsUpdate = { [weak self] id, snapshot in
+            guard let self, self.sessionID == id else { return }
+            self.stats = snapshot
         }
     }
 
@@ -323,6 +331,7 @@ final class LiveSessionCoordinator {
         expiryTask = nil
         interactionPolicy.reset()
         interactionState = InteractionState()
+        stats = SessionStatsSnapshot()
         let pending = operation
         operation = nil
         pending?.cancel()

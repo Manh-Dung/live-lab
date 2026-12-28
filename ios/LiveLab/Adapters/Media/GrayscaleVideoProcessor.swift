@@ -12,6 +12,7 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
     private let poseAnalyzer = PoseTrailAnalyzer()
     private var _intensity: Double = 0
     private var _faceOverlayMode: FaceOverlayMode = .off
+    private var _allowDecorativeAi: Bool = true
     private var pool: CVPixelBufferPool?
     private var poolWidth = 0
     private var poolHeight = 0
@@ -39,6 +40,16 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
         }
     }
 
+    func applyThermalPlan(_ plan: ThermalDegradationPlan) {
+        lock.withLock { _allowDecorativeAi = plan.allowDecorativeAi }
+        faceAnalyzer.setMinIntervalNs(plan.faceAiIntervalNs)
+        poseAnalyzer.setMinIntervalNs(plan.poseAiIntervalNs)
+        if !plan.allowDecorativeAi {
+            faceAnalyzer.reset()
+            poseAnalyzer.reset()
+        }
+    }
+
     func reset() {
         faceAnalyzer.reset()
         poseAnalyzer.reset()
@@ -50,7 +61,8 @@ final class GrayscaleVideoProcessor: NSObject, VideoProcessor, @unchecked Sendab
     }
 
     func process(frame: VideoFrame) -> VideoFrame? {
-        let (current, mode) = lock.withLock { (_intensity, _faceOverlayMode) }
+        let (current, rawMode, allowAi) = lock.withLock { (_intensity, _faceOverlayMode, _allowDecorativeAi) }
+        let mode: FaceOverlayMode = allowAi ? rawMode : .off
         guard current > 0.001 || mode != .off else { return frame }
         guard let inputBuffer = frame.toCVPixelBuffer() else { return frame }
 
