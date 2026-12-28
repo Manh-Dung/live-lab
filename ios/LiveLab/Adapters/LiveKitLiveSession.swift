@@ -6,6 +6,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
     @MainActor
     struct RoomOperations {
         let connect: @MainActor (Room, SessionCredentials) async throws -> Void
+        let connectViewer: @MainActor (Room, SessionCredentials) async throws -> Void
         let publishVideo: @MainActor (Room, LocalVideoTrack, VideoPublishOptions) async throws -> Void
         let publishAudio: @MainActor (Room, LocalAudioTrack) async throws -> Void
         let disconnect: @MainActor (Room) async -> Void
@@ -16,6 +17,13 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
                     url: credentials.serverURL.absoluteString,
                     token: credentials.token,
                     connectOptions: ConnectOptions(autoSubscribe: false)
+                )
+            },
+            connectViewer: { room, credentials in
+                try await room.connect(
+                    url: credentials.serverURL.absoluteString,
+                    token: credentials.token,
+                    connectOptions: ConnectOptions(autoSubscribe: true)
                 )
             },
             publishVideo: { room, track, options in
@@ -30,6 +38,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
 
     private final class Attempt {
         let id: UUID
+        var isViewer = false
         var camera: LocalVideoTrack?
         var microphone: LocalAudioTrack?
         var room: Room?
@@ -67,6 +76,7 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
     var onStatus: ((UUID, TransportStatus) -> Void)?
     var onInteractionData: ((UUID, Data, String) -> Void)?
     var onStatsUpdate: ((UUID, SessionStatsSnapshot) -> Void)?
+    var onParticipantsUpdate: ((UUID, Int, Bool) -> Void)?
     let preview = LiveKitPreviewSource()
 
     init(roomOperations: RoomOperations = .live) {
@@ -166,6 +176,24 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
         }
 #endif
         attempt.published = true
+        return transportStatus(room, attempt: attempt)
+    }
+
+    func connectAsViewer(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus {
+        precondition(attempt == nil)
+        let attempt = Attempt(id: id)
+        attempt.isViewer = true
+        self.attempt = attempt
+        let room = Room(delegate: self)
+        attempt.room = room
+        do {
+            try await roomOperations.connectViewer(room, credentials)
+        } catch {
+            throw SessionFailure.connection
+        }
+        try checkActive(attempt)
+        attempt.published = true
+        emitParticipants(in: room, attempt: attempt)
         return transportStatus(room, attempt: attempt)
     }
 
@@ -390,6 +418,65 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
         }
     }
 
+    private func emitParticipants(in room: Room, attempt: Attempt) {
+        let remotes = Array(room.remoteParticipants.values)
+        if attempt.isViewer {
+            let subscribedVideo = remotes
+                .flatMap { $0.trackPublications.values }
+                .compactMap { $0.track as? RemoteVideoTrack }
+                .first
+            if self.preview.track !== subscribedVideo {
+                self.preview.track = subscribedVideo
+            }
+        }
+        let hostHasVideo = remotes.contains { p in
+            p.trackPublications.values.contains { $0.kind == .video && $0.isSubscribed }
+        }
+        onParticipantsUpdate?(attempt.id, remotes.count, hostHasVideo)
+    }
+
+    nonisolated func room(_ room: Room, participantDidConnect _: RemoteParticipant) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let attempt = self.publishedAttempt(in: room) else { return }
+            self.emitParticipants(in: room, attempt: attempt)
+        }
+    }
+
+    nonisolated func room(_ room: Room, participantDidDisconnect _: RemoteParticipant) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let attempt = self.publishedAttempt(in: room) else { return }
+            self.emitParticipants(in: room, attempt: attempt)
+        }
+    }
+
+    nonisolated func room(
+        _ room: Room,
+        participant _: RemoteParticipant,
+        didSubscribeTrack publication: RemoteTrackPublication
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let attempt = self.publishedAttempt(in: room) else { return }
+            if attempt.isViewer, let videoTrack = publication.track as? RemoteVideoTrack {
+                self.preview.track = videoTrack
+            }
+            self.emitParticipants(in: room, attempt: attempt)
+        }
+    }
+
+    nonisolated func room(
+        _ room: Room,
+        participant _: RemoteParticipant,
+        didUnsubscribeTrack publication: RemoteTrackPublication
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let attempt = self.publishedAttempt(in: room) else { return }
+            if attempt.isViewer, let videoTrack = publication.track as? RemoteVideoTrack, self.preview.track === videoTrack {
+                self.preview.track = nil
+            }
+            self.emitParticipants(in: room, attempt: attempt)
+        }
+    }
+
     nonisolated func room(_ room: Room, didCompleteReconnectWithMode mode: ReconnectMode) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let attempt = self.publishedAttempt(in: room) else { return }
@@ -494,6 +581,9 @@ final class LiveKitLiveSession: NSObject, LiveSession, RoomDelegate, TrackDelega
         case .reconnecting:
             return .reconnecting
         case .connected:
+            if attempt.isViewer {
+                return .live(audioMuted: false)
+            }
             guard let microphone = attempt.microphone,
                   let ids = activePublications(in: room, attempt: attempt)
             else { return .missingTracks }

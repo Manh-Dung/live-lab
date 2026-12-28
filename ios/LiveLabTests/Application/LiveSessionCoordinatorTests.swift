@@ -348,6 +348,35 @@ struct LiveSessionCoordinatorTests {
         #expect(SessionStatsSnapshot.computeBitrateKbps(bytesSent: 500, timestampMs: 2_000, prevBytesSent: 100, prevTimestampMs: 2_000) == nil)
     }
 
+    @Test func viewerJoinsWithoutRequestingMediaPermissions() async throws {
+        access.cameraGranted = false
+        access.microphoneGranted = false
+        coordinator.setRole(.viewer)
+        #expect(coordinator.state.role == .viewer)
+
+        #expect(coordinator.joinAsViewer(serverURL: "wss://example.test", token: "viewer-token"))
+        try await waitUntil { coordinator.state.phase == .live }
+        #expect(access.requests.isEmpty)
+        #expect(transport.viewerJoinIDs.count == 1)
+        #expect(transport.previewIDs.isEmpty)
+        #expect(!coordinator.state.canSwitchCamera)
+        #expect(!coordinator.state.canToggleAudio)
+        #expect(!coordinator.state.canAdjustEffects)
+
+        // Revoked permissions must not stop a viewer session.
+        coordinator.checkPermissions()
+        #expect(coordinator.state.phase == .live)
+
+        // Role cannot change while active.
+        coordinator.setRole(.host)
+        #expect(coordinator.state.role == .viewer)
+
+        coordinator.stop()
+        try await waitUntil { coordinator.state.phase == .idle }
+        #expect(coordinator.state.role == .viewer)
+        #expect(transport.closedIDs == transport.viewerJoinIDs)
+    }
+
     private func startPublishing() async throws {
         coordinator.startPreview()
         try await waitUntil { coordinator.state.phase == .preview }
@@ -383,9 +412,11 @@ struct LiveSessionCoordinatorTests {
         var onStatus: ((UUID, TransportStatus) -> Void)?
         var onInteractionData: ((UUID, Data, String) -> Void)?
         var onStatsUpdate: ((UUID, SessionStatsSnapshot) -> Void)?
+        var onParticipantsUpdate: ((UUID, Int, Bool) -> Void)?
         var previewIDs: [UUID] = []
         var previewSources: [SessionSource] = []
         var publishIDs: [UUID] = []
+        var viewerJoinIDs: [UUID] = []
         var interruptedIDs: [UUID] = []
         var closedIDs: [UUID] = []
         var muteCommands: [Bool] = []
@@ -415,6 +446,11 @@ struct LiveSessionCoordinatorTests {
             suspendPublish = false
             pendingPublish?.resume()
             pendingPublish = nil
+        }
+
+        func connectAsViewer(id: UUID, credentials: SessionCredentials) async throws -> TransportStatus {
+            viewerJoinIDs.append(id)
+            return .live(audioMuted: false)
         }
 
         func switchCamera(id: UUID, facing: CameraFacing) async throws { cameraChanges.append((id, facing)) }

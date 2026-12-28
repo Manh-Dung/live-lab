@@ -24,6 +24,7 @@ final class LiveLabViewModel {
         }
     }
 
+    func setRole(_ role: SessionRole) { coordinator.setRole(role) }
     func startPreview() { coordinator.startPreview() }
 #if targetEnvironment(simulator)
     func startTestPreview() { coordinator.startPreview(source: .simulatorTest) }
@@ -43,5 +44,10 @@ final class LiveLabViewModel {
     @discardableResult
     func publish(serverURL: String, token: String) -> Bool {
         coordinator.publish(serverURL: serverURL, token: token)
+    }
+
+    @discardableResult
+    func joinAsViewer(serverURL: String, token: String) -> Bool {
+        coordinator.joinAsViewer(serverURL: serverURL, token: token)
     }
 }

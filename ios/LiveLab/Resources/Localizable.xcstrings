@@ -11,6 +11,16 @@
         }
       }
     },
+    "action.joinViewer": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vào phòng xem"
+          }
+        }
+      }
+    },
     "action.mute": {
       "localizations": {
         "vi": {
@@ -491,6 +501,36 @@
         }
       }
     },
+    "role.host": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host (Phát)"
+          }
+        }
+      }
+    },
+    "role.label": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai trò"
+          }
+        }
+      }
+    },
+    "role.viewer": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viewer (Xem)"
+          }
+        }
+      }
+    },
     "stats.bitrate": {
       "localizations": {
         "vi": {
@@ -607,6 +647,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tín hiệu thử từ simulator"
+          }
+        }
+      }
+    },
+    "viewer.hostLive": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host đang phát"
+          }
+        }
+      }
+    },
+    "viewer.participants %lld": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Người tham gia: %lld"
+          }
+        }
+      }
+    },
+    "viewer.waitingHost": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ host phát video"
           }
         }
       }

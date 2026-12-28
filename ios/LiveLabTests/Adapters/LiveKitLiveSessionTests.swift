@@ -236,7 +236,7 @@ struct LiveKitLiveSessionTests {
     ) async throws -> LocalVideoTrack {
         coordinator.startPreview(source: .simulatorTest)
         try await waitUntil { coordinator.state.phase == .preview }
-        let track = try #require(session.preview.track)
+        let track = try #require(session.preview.track as? LocalVideoTrack)
         try #require(coordinator.publish(serverURL: "wss://example.test", token: "test"))
         return track
     }
@@ -272,6 +272,10 @@ struct LiveKitLiveSessionTests {
         var operations: LiveKitLiveSession.RoomOperations {
             .init(
                 connect: { room, _ in
+                    self.room = room
+                    try await self.visit(.connect)
+                },
+                connectViewer: { room, _ in
                     self.room = room
                     try await self.visit(.connect)
                 },

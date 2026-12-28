@@ -22,6 +22,11 @@ enum SessionSource: Equatable {
     case simulatorTest
 }
 
+enum SessionRole: String, CaseIterable, Equatable {
+    case host
+    case viewer
+}
+
 enum FaceOverlayMode: String, CaseIterable, Equatable {
     case off
     case landmarks
@@ -74,6 +79,7 @@ struct SessionCredentials {
 
 struct LiveSessionState: Equatable {
     var phase: SessionPhase = .idle
+    var role: SessionRole = .host
     var facing: CameraFacing = .front
     var source: SessionSource = .device
     var audioMuted = false
@@ -81,18 +87,20 @@ struct LiveSessionState: Equatable {
     var faceOverlayMode: FaceOverlayMode = .off
     var micGain: Double = 1.0
     var musicGain: Double = 0.0
+    var participantCount: Int = 0
+    var hostConnected: Bool = false
     var controlInProgress = false
     var failure: SessionFailure?
 
     var canSwitchCamera: Bool {
-        source == .device && !controlInProgress && (phase == .preview || phase == .live)
+        role == .host && source == .device && !controlInProgress && (phase == .preview || phase == .live)
     }
 
     var canToggleAudio: Bool {
-        !controlInProgress && phase == .live
+        role == .host && !controlInProgress && phase == .live
     }
 
     var canAdjustEffects: Bool {
-        phase == .preview || phase == .live
+        role == .host && (phase == .preview || phase == .live)
     }
 }

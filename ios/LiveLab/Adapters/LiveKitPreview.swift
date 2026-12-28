@@ -4,12 +4,12 @@ import SwiftUI
 @MainActor
 @Observable
 final class LiveKitPreviewSource {
-    var track: LocalVideoTrack?
+    var track: (any VideoTrack)?
 }
 
 /// The renderer stays at the SDK boundary and exposes only a SwiftUI view to the screen.
 struct LiveKitPreview: UIViewRepresentable {
-    let track: LocalVideoTrack?
+    let track: (any VideoTrack)?
 
     func makeUIView(context: Context) -> VideoView {
         let view = VideoView()

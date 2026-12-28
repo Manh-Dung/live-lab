@@ -79,12 +79,44 @@ struct LiveLabScreen<Preview: View>: View {
     private var controls: some View {
         switch model.state.phase {
         case .idle:
+            Picker(
+                "role.label",
+                selection: Binding(
+                    get: { model.state.role },
+                    set: { model.setRole($0) }
+                )
+            ) {
+                Text("role.host").tag(SessionRole.host)
+                Text("role.viewer").tag(SessionRole.viewer)
+            }
+            .pickerStyle(.segmented)
+            if model.state.role == .viewer {
+                TextField("credentials.server", text: $serverURL)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($editingCredentials)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("credentials.token", text: $token)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($editingCredentials)
+                    .textFieldStyle(.roundedBorder)
+                primaryButton("action.joinViewer") {
+                    if model.joinAsViewer(serverURL: serverURL, token: token) {
+                        editingCredentials = false
+                        token = ""
+                    }
+                }
+            } else {
 #if targetEnvironment(simulator)
-            primaryButton("action.testPreview", action: model.startTestPreview)
-            Button("action.preview", action: model.startPreview)
+                primaryButton("action.testPreview", action: model.startTestPreview)
+                Button("action.preview", action: model.startPreview)
 #else
-            primaryButton("action.preview", action: model.startPreview)
+                primaryButton("action.preview", action: model.startPreview)
 #endif
+            }
         case .preparing, .connecting, .reconnecting:
             ProgressView()
                 .accessibilityLabel(Text(model.state.phase.title))
@@ -113,19 +145,31 @@ struct LiveLabScreen<Preview: View>: View {
             grayscaleControl
             stopButton
         case .live:
-            HStack {
-                if model.state.source == .device {
-                    switchCameraButton
+            if model.state.role == .viewer {
+                HStack {
+                    Text(model.state.hostConnected ? "viewer.hostLive" : "viewer.waitingHost")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     Spacer()
+                    Text("viewer.participants \(model.state.participantCount)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
-                Button(
-                    audioAction,
-                    systemImage: audioIcon,
-                    action: model.toggleAudio
-                )
-                .disabled(!model.state.canToggleAudio)
+            } else {
+                HStack {
+                    if model.state.source == .device {
+                        switchCameraButton
+                        Spacer()
+                    }
+                    Button(
+                        audioAction,
+                        systemImage: audioIcon,
+                        action: model.toggleAudio
+                    )
+                    .disabled(!model.state.canToggleAudio)
+                }
+                grayscaleControl
             }
-            grayscaleControl
             interactionPanel
             statsSection
             stopButton

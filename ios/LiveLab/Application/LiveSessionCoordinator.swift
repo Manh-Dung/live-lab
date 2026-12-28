@@ -37,14 +37,25 @@ final class LiveSessionCoordinator {
             guard let self, self.sessionID == id else { return }
             self.stats = snapshot
         }
+        session.onParticipantsUpdate = { [weak self] id, count, hostConnected in
+            guard let self, self.sessionID == id else { return }
+            self.state.participantCount = count
+            self.state.hostConnected = hostConnected
+        }
+    }
+
+    func setRole(_ role: SessionRole) {
+        guard state.phase == .idle else { return }
+        state.role = role
+        state.failure = nil
     }
 
     func startPreview(source: SessionSource = .device) {
-        guard state.phase == .idle else { return }
+        guard state.phase == .idle, state.role == .host else { return }
         let id = UUID()
         let facing = state.facing
         sessionID = id
-        state = LiveSessionState(phase: .preparing, facing: facing, source: source)
+        state = LiveSessionState(phase: .preparing, role: .host, facing: facing, source: source)
         perform(id: id, fallback: .preview) {
             if source == .device {
                 let granted = await self.access.request(.camera)
@@ -80,6 +91,28 @@ final class LiveSessionCoordinator {
                 self.microphoneAuthorized = true
             }
             let status = try await self.session.connectAndPublish(id: id, credentials: credentials)
+            try self.checkActive(id)
+            self.handleTransportStatus(status, id: id)
+        }
+        return true
+    }
+
+    @discardableResult
+    func joinAsViewer(serverURL: String, token: String) -> Bool {
+        guard state.phase == .idle, state.role == .viewer, operation == nil else { return false }
+        let credentials: SessionCredentials
+        do {
+            credentials = try SessionCredentials(serverURL: serverURL, token: token)
+        } catch {
+            state.failure = (error as? SessionFailure) ?? .invalidServerURL
+            return false
+        }
+
+        let id = UUID()
+        sessionID = id
+        state = LiveSessionState(phase: .connecting, role: .viewer, facing: state.facing, source: .device)
+        perform(id: id, fallback: .connection) {
+            let status = try await self.session.connectAsViewer(id: id, credentials: credentials)
             try self.checkActive(id)
             self.handleTransportStatus(status, id: id)
         }
@@ -180,7 +213,7 @@ final class LiveSessionCoordinator {
     }
 
     func checkPermissions() {
-        guard state.source == .device else { return }
+        guard state.role == .host, state.source == .device else { return }
         if [.preview, .connecting, .live, .reconnecting].contains(state.phase),
            !access.has(.camera) {
             end(failure: .cameraPermission)
@@ -341,7 +374,7 @@ final class LiveSessionCoordinator {
             await session.interrupt(id: id)
             await pending?.value
             await session.close(id: id)
-            state = LiveSessionState(facing: state.facing, source: state.source, failure: failure)
+            state = LiveSessionState(role: state.role, facing: state.facing, source: state.source, failure: failure)
         }
     }
 }
